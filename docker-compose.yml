@@ -1,7 +1,19 @@
-# postgres and kafka for running the app by hand. tests start their own with
+# the ledger with postgres and kafka. tests start their own with
 # testcontainers, so they don't need this.
-#   docker compose up -d
+#   docker compose up -d --build
+#   curl localhost:8080/actuator/health
 services:
+  ledger:
+    build: .
+    ports: ["8080:8080"]
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/ledger
+      KAFKA_BOOTSTRAP: kafka:19092
+    depends_on:
+      postgres: {condition: service_healthy}
+      kafka: {condition: service_started}
+    restart: unless-stopped
+
   postgres:
     image: postgres:16-alpine
     environment:
@@ -22,10 +34,13 @@ services:
     environment:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
-      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092
+      # two listeners: one for the app inside the compose network, one for
+      # tools on your machine
+      KAFKA_LISTENERS: PLAINTEXT://:9092,INTERNAL://:19092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092,INTERNAL://kafka:19092
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,INTERNAL:PLAINTEXT
       KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1

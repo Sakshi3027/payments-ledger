@@ -28,3 +28,10 @@ jobs:
         with:
           name: test-report
           path: build/reports/tests/test/
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: The image builds
+        run: docker build -t payments-ledger .
