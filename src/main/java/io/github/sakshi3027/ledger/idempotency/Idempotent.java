@@ -12,6 +12,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import io.github.sakshi3027.ledger.api.ErrorHandler;
+import io.github.sakshi3027.ledger.metrics.LedgerMetrics;
 
 /**
  * wraps a write endpoint in an idempotency key. the key's hash covers the
@@ -27,10 +28,12 @@ public class Idempotent {
 
     private final IdempotencyService idempotency;
     private final ObjectMapper json;
+    private final LedgerMetrics metrics;
 
-    public Idempotent(IdempotencyService idempotency, ObjectMapper json) {
+    public Idempotent(IdempotencyService idempotency, ObjectMapper json, LedgerMetrics metrics) {
         this.idempotency = idempotency;
         this.json = json;
+        this.metrics = metrics;
     }
 
     public ResponseEntity<String> run(String key, String route, Object request, Supplier<Result> work) {
@@ -44,6 +47,9 @@ public class Idempotent {
             return StoredResponse.of(r.status(), write(r.body()), r.location());
         }, finalError);
 
+        if (result.replayed()) {
+            metrics.idempotentReplay();
+        }
         var response = ResponseEntity.status(result.status())
                 .contentType(result.status() >= 400 ? MediaType.APPLICATION_PROBLEM_JSON : MediaType.APPLICATION_JSON)
                 .header("Idempotent-Replayed", String.valueOf(result.replayed()));

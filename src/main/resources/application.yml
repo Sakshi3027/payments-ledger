@@ -32,3 +32,8 @@ management:
     web:
       exposure:
         include: health,info,prometheus
+  metrics:
+    distribution:
+      # histogram buckets for http latency, so prometheus can do p99 across instances
+      percentiles-histogram:
+        http.server.requests: true

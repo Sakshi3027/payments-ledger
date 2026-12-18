@@ -12,6 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import io.github.sakshi3027.ledger.account.Account;
 import io.github.sakshi3027.ledger.api.NotFoundException;
+import io.github.sakshi3027.ledger.metrics.LedgerMetrics;
 import io.github.sakshi3027.ledger.outbox.OutboxRepository;
 
 @Service
@@ -21,10 +22,12 @@ public class TransferService {
 
     private final TransferRepository repo;
     private final OutboxRepository outbox;
+    private final LedgerMetrics metrics;
 
-    public TransferService(TransferRepository repo, OutboxRepository outbox) {
+    public TransferService(TransferRepository repo, OutboxRepository outbox, LedgerMetrics metrics) {
         this.repo = repo;
         this.outbox = outbox;
+        this.metrics = metrics;
     }
 
     /**
@@ -35,6 +38,17 @@ public class TransferService {
      */
     @Transactional
     public Transfer transfer(UUID from, UUID to, long amount, String currency, String description) {
+        try {
+            var t = move(from, to, amount, currency, description);
+            metrics.transferCommitted(currency, amount);
+            return t;
+        } catch (TransferException e) {
+            metrics.transferRefused(e.reason().name());
+            throw e;
+        }
+    }
+
+    private Transfer move(UUID from, UUID to, long amount, String currency, String description) {
         if (amount <= 0) {
             throw new IllegalArgumentException("amount must be positive");
         }
