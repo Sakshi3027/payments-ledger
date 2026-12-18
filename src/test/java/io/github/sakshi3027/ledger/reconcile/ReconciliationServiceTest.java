@@ -76,6 +76,21 @@ class ReconciliationServiceTest {
     }
 
     @Test
+    void refundedTotalMustMatchTheRefunds() {
+        var bank = accounts.open("bank", "USD", AccountType.SYSTEM).id();
+        var eve = accounts.open("eve", "USD", AccountType.CUSTOMER).id();
+        var shop = accounts.open("shop", "USD", AccountType.CUSTOMER).id();
+        transfers.transfer(bank, eve, 1_000, "USD", null);
+        var paid = transfers.transfer(eve, shop, 600, "USD", null);
+        transfers.refund(paid.id(), 200L, null);
+        assertThat(reconcile.run().refundTotalsWrong()).isEmpty();
+
+        db.sql("update transfers set refunded = 0 where id = ?").param(paid.id()).update();
+        assertThat(reconcile.run().refundTotalsWrong()).containsExactly(paid.id());
+        db.sql("update transfers set refunded = 200 where id = ?").param(paid.id()).update();
+    }
+
+    @Test
     void heldMustMatchOpenHolds() {
         var bank = accounts.open("bank", "USD", AccountType.SYSTEM).id();
         var dan = accounts.open("dan", "USD", AccountType.CUSTOMER).id();

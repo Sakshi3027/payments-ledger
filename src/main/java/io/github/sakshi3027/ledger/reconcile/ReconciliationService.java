@@ -58,6 +58,14 @@ public class ReconciliationService {
                 """)
                 .query(UUID.class).list();
 
+        // what a transfer says was refunded vs the refunds that actually exist
+        var refundTotals = db.sql("""
+                select t.id from transfers t left join transfers r on r.refund_of = t.id
+                where t.refund_of is null
+                group by t.id, t.refunded
+                having t.refunded <> coalesce(sum(r.amount), 0)
+                """).query(UUID.class).list();
+
         var totals = db.sql("select currency, sum(balance) from accounts group by currency order by currency")
                 .query((rs, n) -> new CurrencyTotal(rs.getString(1).trim(), rs.getLong(2)))
                 .list();
@@ -68,6 +76,6 @@ public class ReconciliationService {
 
         return new ReconciliationReport(Instant.now(), accounts, transfers, entries, mismatches, heldMismatches,
                 unbalanced,
-                wrongShape, totals);
+                wrongShape, refundTotals, totals);
     }
 }

@@ -14,6 +14,7 @@ public record ReconciliationReport(
         List<BalanceMismatch> heldMismatches,
         List<UUID> unbalancedTransfers,
         List<UUID> transfersWithoutTwoEntries,
+        List<UUID> refundTotalsWrong,
         List<CurrencyTotal> currencyTotals) {
 
     /** cached balance (or held) on the account row vs what the entries (or open holds) add up to */
@@ -26,6 +27,7 @@ public record ReconciliationReport(
 
     public boolean clean() {
         return balanceMismatches.isEmpty() && heldMismatches.isEmpty() && unbalancedTransfers.isEmpty() && transfersWithoutTwoEntries.isEmpty()
+                && refundTotalsWrong.isEmpty()
                 && currencyTotals.stream().allMatch(t -> t.total() == 0);
     }
 }
