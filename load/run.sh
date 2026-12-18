@@ -9,6 +9,7 @@ cd "$(dirname "$0")/.."
 RATE=${RATE:-300}
 DURATION=${DURATION:-60s}
 MODES=${MODES:-"spread hot"}
+SHARDS=${SHARDS:-0}   # balance shards for the merchant in hot mode
 mkdir -p load/results
 
 if [ -z "${SKIP_BUILD:-}" ]; then build=--build; else build=--no-build; fi
@@ -22,8 +23,8 @@ KEY=$(curl -s -XPOST localhost:8080/admin/tenants -H "Authorization: Bearer $ADM
 for mode in $MODES; do
   echo "--- $mode, $RATE req/s for $DURATION"
   docker run --rm --network host -v "$PWD/load:/load" grafana/k6:0.55.0 run --quiet \
-    -e BASE=http://localhost:8080 -e KEY="$KEY" -e MODE="$mode" -e RATE="$RATE" -e DURATION="$DURATION" \
-    --summary-export "/load/results/$mode.json" /load/transfers.js | tail -25
+    -e BASE=http://localhost:8080 -e KEY="$KEY" -e MODE="$mode" -e SHARDS="$SHARDS" -e RATE="$RATE" -e DURATION="$DURATION" \
+    --summary-export "/load/results/${OUT:-$mode}.json" /load/transfers.js | tail -25
 done
 
 echo "--- reconciliation after the load"

@@ -3,6 +3,7 @@
 //
 // MODE=spread  transfers between random customers, the normal case
 // MODE=hot     everyone pays one merchant, the worst case for row locks
+// SHARDS=16    give that merchant 16 balance shards
 //
 // 10% of requests are retries of an earlier key, like a client that timed out.
 // every acknowledged transfer id is logged so chaos.sh can check it survived.
@@ -49,10 +50,10 @@ function post(path, body, key) {
 }
 
 export function setup() {
-  const open = (name, type) =>
-    http.post(`${BASE}/accounts`, JSON.stringify({ name, currency: 'USD', type }), json).json('id');
+  const open = (name, type, shards = 0) =>
+    http.post(`${BASE}/accounts`, JSON.stringify({ name, currency: 'USD', type, shards }), json).json('id');
   const bank = open('load bank', 'SYSTEM');
-  const merchant = open('merchant', 'CUSTOMER');
+  const merchant = open('merchant', 'CUSTOMER', parseInt(__ENV.SHARDS || '0'));
   const customers = [];
   for (let i = 0; i < ACCOUNTS; i++) {
     const id = open(`customer ${i}`, 'CUSTOMER');

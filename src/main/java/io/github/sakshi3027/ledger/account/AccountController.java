@@ -31,22 +31,25 @@ public class AccountController {
     public record OpenAccount(
             @NotBlank @Size(max = 200) String name,
             @NotNull @Pattern(regexp = "[A-Z]{3}", message = "must be an ISO 4217 code like USD") String currency,
-            AccountType type) {
+            AccountType type,
+            // for accounts that take a lot of concurrent payments, see V12__balance_shards.sql
+            @jakarta.validation.constraints.Min(0) @jakarta.validation.constraints.Max(64) Integer shards) {
     }
 
     /** balance in minor units: {"balance": 1050, "currency": "USD"} is $10.50 */
     public record AccountView(UUID id, String name, String currency, AccountType type, long balance, long held,
-            long available, Instant createdAt) {
+            long available, int shards, Instant createdAt) {
         static AccountView of(Account a) {
             return new AccountView(a.id(), a.name(), a.currency(),
                     a.allowNegative() ? AccountType.SYSTEM : AccountType.CUSTOMER, a.balance(), a.held(),
-                    a.available(), a.createdAt());
+                    a.available(), a.shards(), a.createdAt());
         }
     }
 
     @PostMapping
     ResponseEntity<AccountView> open(@Valid @RequestBody OpenAccount req) {
-        var a = service.open(req.name(), req.currency(), req.type() == null ? AccountType.CUSTOMER : req.type());
+        var a = service.open(req.name(), req.currency(), req.type() == null ? AccountType.CUSTOMER : req.type(),
+                req.shards() == null ? 0 : req.shards());
         return ResponseEntity.created(URI.create("/accounts/" + a.id())).body(AccountView.of(a));
     }
 

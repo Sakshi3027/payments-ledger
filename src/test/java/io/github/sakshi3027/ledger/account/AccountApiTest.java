@@ -55,6 +55,17 @@ class AccountApiTest {
     }
 
     @Test
+    void shardedAccount() throws Exception {
+        http.perform(post("/accounts").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"busy shop\",\"currency\":\"USD\",\"shards\":16}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.shards").value(16));
+        http.perform(post("/accounts").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"too many\",\"currency\":\"USD\",\"shards\":100}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void badRequestsGetProblemJson() throws Exception {
         http.perform(post("/accounts").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"\",\"currency\":\"dollars\"}"))
