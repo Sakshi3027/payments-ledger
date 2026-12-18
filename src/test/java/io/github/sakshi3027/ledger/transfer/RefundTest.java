@@ -53,6 +53,9 @@ class RefundTest {
         assertThat(balance(alice)).isEqualTo(10_000);
         assertThat(balance(shop)).isZero();
         assertThat(transfers.get(purchase.id()).refunded()).isEqualTo(1_000);
+        assertThat(r.description()).isEqualTo("refund of " + purchase.id());
+        assertThat(transfers.refund(transfers.transfer(alice, shop, 10, "USD", null).id(), null, "wrong size").description())
+                .isEqualTo("wrong size");
     }
 
     @Test

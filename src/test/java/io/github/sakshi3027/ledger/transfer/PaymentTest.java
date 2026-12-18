@@ -86,6 +86,16 @@ class PaymentTest {
     }
 
     @Test
+    void feeBoundaries() {
+        assertThat(transfers.transferWithFee(buyer, seller, 100, fees, 1, "USD", null).legs()).isEqualTo(2);
+        assertThat(transfers.transferWithFee(buyer, seller, 100, fees, 99, "USD", null).legs()).isEqualTo(2);
+        assertThatThrownBy(() -> transfers.transferWithFee(buyer, seller, 100, fees, 0, "USD", null))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> transfers.transferWithFee(buyer, seller, 100, fees, 100, "USD", null))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void splitPaymentsArentRefundedAsAWhole() {
         var t = transfers.transferWithFee(buyer, seller, 1_000, fees, 30, "USD", null);
         assertThatThrownBy(() -> transfers.refund(t.id(), null, null))

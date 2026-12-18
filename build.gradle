@@ -63,7 +63,7 @@ pitest {
         'io.github.sakshi3027.ledger.idempotency.*',
         'io.github.sakshi3027.ledger.hold.*',
         'io.github.sakshi3027.ledger.reconcile.ReconciliationServiceTest',
-        'io.github.sakshi3027.ledger.tenant.TenantIsolationTest',
+        'io.github.sakshi3027.ledger.tenant.*',
         'io.github.sakshi3027.ledger.account.*',
     ]
     excludedTestClasses = ['io.github.sakshi3027.ledger.transfer.OptimisticLockingTest']
@@ -71,5 +71,5 @@ pitest {
     timeoutConstInMillis = 20000
     outputFormats = ['HTML', 'XML']
     timestampedReports = false
-    mutationThreshold = 0
+    mutationThreshold = 85  // fail the build if the kill rate drops below this
 }
