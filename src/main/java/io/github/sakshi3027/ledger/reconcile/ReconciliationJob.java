@@ -42,7 +42,8 @@ public class ReconciliationJob {
     @Scheduled(fixedDelayString = "${ledger.reconciliation.every:1h}", initialDelayString = "${ledger.reconciliation.every:1h}")
     public ReconciliationReport runAndRecord() {
         var report = service.run();
-        long count = report.balanceMismatches().size() + report.unbalancedTransfers().size()
+        long count = report.balanceMismatches().size() + report.heldMismatches().size()
+                + report.unbalancedTransfers().size()
                 + report.transfersWithoutTwoEntries().size()
                 + report.currencyTotals().stream().filter(t -> t.total() != 0).count();
         db.sql("insert into reconciliation_runs (checked_at, clean, report) values (?, ?, cast(? as jsonb))")

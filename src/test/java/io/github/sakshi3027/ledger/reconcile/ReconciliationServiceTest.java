@@ -36,6 +36,9 @@ class ReconciliationServiceTest {
     ReconciliationJob job;
 
     @Autowired
+    io.github.sakshi3027.ledger.hold.HoldService holds;
+
+    @Autowired
     io.micrometer.core.instrument.MeterRegistry metrics;
 
     @Test
@@ -70,5 +73,26 @@ class ReconciliationServiceTest {
         job.runAndRecord();
         assertThat(metrics.get("ledger_reconciliation_problems").gauge().value()).isEqualTo(2);
         assertThat(job.latest()).hasValueSatisfying(r -> assertThat(r).contains(bob.toString()));
+    }
+
+    @Test
+    void heldMustMatchOpenHolds() {
+        var bank = accounts.open("bank", "USD", AccountType.SYSTEM).id();
+        var dan = accounts.open("dan", "USD", AccountType.CUSTOMER).id();
+        var shop = accounts.open("shop", "USD", AccountType.CUSTOMER).id();
+        transfers.transfer(bank, dan, 1_000, "USD", null);
+        var h = holds.place(dan, shop, 400, "USD", java.time.Duration.ofDays(1));
+        assertThat(reconcile.run().heldMismatches()).isEmpty();
+
+        // a hold closed without releasing its money
+        db.sql("update holds set status = 'VOIDED' where id = ?").param(h.id()).update();
+        assertThat(reconcile.run().heldMismatches()).singleElement().satisfies(m -> {
+            assertThat(m.account()).isEqualTo(dan);
+            assertThat(m.cached()).isEqualTo(400);
+            assertThat(m.fromEntries()).isZero();
+        });
+        // put it back, the other test in here expects clean books to start with
+        db.sql("update holds set status = 'PENDING' where id = ?").param(h.id()).update();
+        assertThat(reconcile.run().heldMismatches()).isEmpty();
     }
 }

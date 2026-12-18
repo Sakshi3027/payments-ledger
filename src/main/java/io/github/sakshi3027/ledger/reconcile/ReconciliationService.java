@@ -39,6 +39,16 @@ public class ReconciliationService {
                 .query((rs, n) -> new BalanceMismatch(rs.getObject(1, UUID.class), rs.getLong(2), rs.getLong(3)))
                 .list();
 
+        // held has to be exactly what the pending holds reserve
+        var heldMismatches = db.sql("""
+                select a.id, a.held, coalesce(sum(h.amount) filter (where h.status = 'PENDING'), 0)
+                from accounts a left join holds h on h.account_id = a.id
+                group by a.id, a.held
+                having a.held <> coalesce(sum(h.amount) filter (where h.status = 'PENDING'), 0)
+                """)
+                .query((rs, n) -> new BalanceMismatch(rs.getObject(1, UUID.class), rs.getLong(2), rs.getLong(3)))
+                .list();
+
         var unbalanced = db.sql("select transfer_id from entries group by transfer_id having sum(amount) <> 0")
                 .query(UUID.class).list();
 
@@ -56,7 +66,8 @@ public class ReconciliationService {
         long transfers = db.sql("select count(*) from transfers").query(Long.class).single();
         long entries = db.sql("select count(*) from entries").query(Long.class).single();
 
-        return new ReconciliationReport(Instant.now(), accounts, transfers, entries, mismatches, unbalanced,
+        return new ReconciliationReport(Instant.now(), accounts, transfers, entries, mismatches, heldMismatches,
+                unbalanced,
                 wrongShape, totals);
     }
 }
