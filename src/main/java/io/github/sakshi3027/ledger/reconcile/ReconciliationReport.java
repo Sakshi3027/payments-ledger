@@ -1,0 +1,30 @@
+package io.github.sakshi3027.ledger.reconcile;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+/** what the books looked like at one moment. clean() is the only acceptable answer */
+public record ReconciliationReport(
+        Instant checkedAt,
+        long accounts,
+        long transfers,
+        long entries,
+        List<BalanceMismatch> balanceMismatches,
+        List<UUID> unbalancedTransfers,
+        List<UUID> transfersWithoutTwoEntries,
+        List<CurrencyTotal> currencyTotals) {
+
+    /** cached balance on the account row vs the sum of its entries */
+    public record BalanceMismatch(UUID account, long cached, long fromEntries) {
+    }
+
+    /** every currency's balances across all accounts, system ones included, must add up to 0 */
+    public record CurrencyTotal(String currency, long total) {
+    }
+
+    public boolean clean() {
+        return balanceMismatches.isEmpty() && unbalancedTransfers.isEmpty() && transfersWithoutTwoEntries.isEmpty()
+                && currencyTotals.stream().allMatch(t -> t.total() == 0);
+    }
+}
