@@ -16,6 +16,7 @@ import io.github.sakshi3027.ledger.account.Account;
 import io.github.sakshi3027.ledger.api.NotFoundException;
 import io.github.sakshi3027.ledger.metrics.LedgerMetrics;
 import io.github.sakshi3027.ledger.outbox.OutboxRepository;
+import io.github.sakshi3027.ledger.tenant.Tenant;
 
 @Service
 public class TransferService {
@@ -51,7 +52,7 @@ public class TransferService {
     @Transactional
     public Transfer refund(UUID originalId, Long amount, String reason) {
         return counted(() -> {
-            var original = repo.lock(originalId)
+            var original = repo.lock(originalId).filter(t -> Tenant.canSee(t.tenantId()))
                     .orElseThrow(() -> new NotFoundException("transfer " + originalId + " not found"));
             if (original.refundOf() != null) {
                 throw new TransferException(NOT_REFUNDABLE, "transfer " + originalId + " is itself a refund");
@@ -144,6 +145,11 @@ public class TransferService {
         Account source = pick(locked, from);
         for (var id : ids) {
             var a = pick(locked, id);
+            // money never crosses tenants. someone else's account looks the
+            // same as one that doesn't exist
+            if (!a.tenantId().equals(source.tenantId())) {
+                throw new NotFoundException("account " + id + " not found");
+            }
             if (!a.currency().equals(currency)) {
                 throw new TransferException(CURRENCY_MISMATCH, "payment is in " + currency + " but account "
                         + id + " is " + a.currency());
@@ -158,7 +164,7 @@ public class TransferService {
         }
 
         Transfer t = repo.insert(new Transfer(UUID.randomUUID(), from, legs.get(0).to(), total, currency, description,
-                null, refundOf, 0, legs.size()));
+                null, refundOf, 0, legs.size(), source.tenantId()));
         repo.insertEntry(t.id(), from, -total);
         repo.addToBalance(from, -total);
         for (var leg : legs) {
@@ -172,19 +178,21 @@ public class TransferService {
 
     /** what goes on kafka: the transfer plus every entry, so a split payment's legs are visible */
     public record Event(UUID id, UUID debitAccount, UUID creditAccount, long amount, String currency,
-            String description, java.time.Instant createdAt, UUID refundOf, int legs, List<Entry> entries) {
+            String description, java.time.Instant createdAt, UUID refundOf, int legs, UUID tenant,
+            List<Entry> entries) {
         Event(Transfer t, List<Entry> entries) {
             this(t.id(), t.debitAccount(), t.creditAccount(), t.amount(), t.currency(), t.description(),
-                    t.createdAt(), t.refundOf(), t.legs(), entries);
+                    t.createdAt(), t.refundOf(), t.legs(), t.tenantId(), entries);
         }
     }
 
     public Transfer get(UUID id) {
-        return repo.find(id).orElseThrow(() -> new NotFoundException("transfer " + id + " not found"));
+        return repo.find(id).filter(t -> Tenant.canSee(t.tenantId()))
+                .orElseThrow(() -> new NotFoundException("transfer " + id + " not found"));
     }
 
     private static Account pick(List<Account> accounts, UUID id) {
-        return accounts.stream().filter(a -> a.id().equals(id)).findFirst()
+        return accounts.stream().filter(a -> a.id().equals(id)).filter(a -> Tenant.canSee(a.tenantId())).findFirst()
                 .orElseThrow(() -> new NotFoundException("account " + id + " not found"));
     }
 }

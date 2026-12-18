@@ -40,8 +40,8 @@ public class TransferRepository {
 
     public Transfer insert(Transfer t) {
         return db.sql("""
-                insert into transfers (id, debit_account, credit_account, amount, currency, description, refund_of, legs)
-                values (:id, :debit, :credit, :amount, :currency, :description, :refundOf, :legs)
+                insert into transfers (id, debit_account, credit_account, amount, currency, description, refund_of, legs, tenant_id)
+                values (:id, :debit, :credit, :amount, :currency, :description, :refundOf, :legs, :tenant)
                 returning *
                 """)
                 .param("id", t.id())
@@ -52,6 +52,7 @@ public class TransferRepository {
                 .param("description", t.description())
                 .param("refundOf", t.refundOf())
                 .param("legs", t.legs())
+                .param("tenant", t.tenantId())
                 .query(TransferRepository::mapTransfer)
                 .single();
     }
@@ -113,7 +114,8 @@ public class TransferRepository {
         return new Transfer(rs.getObject("id", UUID.class), rs.getObject("debit_account", UUID.class),
                 rs.getObject("credit_account", UUID.class), rs.getLong("amount"), rs.getString("currency"),
                 rs.getString("description"), rs.getTimestamp("created_at").toInstant(),
-                rs.getObject("refund_of", UUID.class), rs.getLong("refunded"), rs.getInt("legs"));
+                rs.getObject("refund_of", UUID.class), rs.getLong("refunded"), rs.getInt("legs"),
+                rs.getObject("tenant_id", UUID.class));
     }
 
 }

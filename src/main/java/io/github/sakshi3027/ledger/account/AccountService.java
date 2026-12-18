@@ -5,6 +5,7 @@ import java.util.UUID;
 import org.springframework.stereotype.Service;
 
 import io.github.sakshi3027.ledger.api.NotFoundException;
+import io.github.sakshi3027.ledger.tenant.Tenant;
 
 @Service
 public class AccountService {
@@ -19,7 +20,9 @@ public class AccountService {
         return accounts.insert(UUID.randomUUID(), name, currency, type == AccountType.SYSTEM);
     }
 
+    /** another tenant's account is "not found", not "forbidden": we don't confirm it exists */
     public Account get(UUID id) {
-        return accounts.find(id).orElseThrow(() -> new NotFoundException("account " + id + " not found"));
+        return accounts.find(id).filter(a -> Tenant.canSee(a.tenantId()))
+                .orElseThrow(() -> new NotFoundException("account " + id + " not found"));
     }
 }

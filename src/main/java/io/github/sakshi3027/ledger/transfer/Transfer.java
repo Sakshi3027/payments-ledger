@@ -11,5 +11,6 @@ import java.util.UUID;
  * have the rest.
  */
 public record Transfer(UUID id, UUID debitAccount, UUID creditAccount, long amount, String currency,
-        String description, Instant createdAt, UUID refundOf, long refunded, int legs) {
+        String description, Instant createdAt, UUID refundOf, long refunded, int legs,
+        @com.fasterxml.jackson.annotation.JsonIgnore UUID tenantId) {
 }

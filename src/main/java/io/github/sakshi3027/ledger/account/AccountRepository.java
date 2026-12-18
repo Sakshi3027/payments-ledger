@@ -8,6 +8,8 @@ import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
+import io.github.sakshi3027.ledger.tenant.Tenant;
+
 // plain sql on purpose. the interesting parts of a ledger are the locks and
 // constraints, and an orm would hide exactly those.
 @Repository
@@ -21,14 +23,15 @@ public class AccountRepository {
 
     public Account insert(UUID id, String name, String currency, boolean allowNegative) {
         return db.sql("""
-                insert into accounts (id, name, currency, allow_negative)
-                values (:id, :name, :currency, :allowNegative)
+                insert into accounts (id, name, currency, allow_negative, tenant_id)
+                values (:id, :name, :currency, :allowNegative, :tenant)
                 returning *
                 """)
                 .param("id", id)
                 .param("name", name)
                 .param("currency", currency)
                 .param("allowNegative", allowNegative)
+                .param("tenant", Tenant.currentOrDefault())
                 .query(AccountRepository::map)
                 .single();
     }
@@ -48,6 +51,7 @@ public class AccountRepository {
                 rs.getBoolean("allow_negative"),
                 rs.getLong("balance"),
                 rs.getLong("held"),
-                rs.getTimestamp("created_at").toInstant());
+                rs.getTimestamp("created_at").toInstant(),
+                rs.getObject("tenant_id", UUID.class));
     }
 }

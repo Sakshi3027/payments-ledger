@@ -17,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 import io.github.sakshi3027.ledger.account.Account;
 import io.github.sakshi3027.ledger.api.NotFoundException;
 import io.github.sakshi3027.ledger.outbox.OutboxRepository;
+import io.github.sakshi3027.ledger.tenant.Tenant;
 import io.github.sakshi3027.ledger.transfer.TransferException;
 import io.github.sakshi3027.ledger.transfer.TransferRepository;
 import io.github.sakshi3027.ledger.transfer.TransferService;
@@ -55,6 +56,9 @@ public class HoldService {
         var locked = accounts.lockInOrder(account, beneficiary);
         Account source = pick(locked, account);
         Account target = pick(locked, beneficiary);
+        if (!target.tenantId().equals(source.tenantId())) {
+            throw new NotFoundException("account " + beneficiary + " not found");
+        }
         if (!source.currency().equals(currency) || !target.currency().equals(currency)) {
             throw new TransferException(CURRENCY_MISMATCH, "hold is in " + currency + " but the accounts are "
                     + source.currency() + " and " + target.currency());
@@ -64,7 +68,7 @@ public class HoldService {
                     + " available, needs " + amount);
         }
         var hold = holds.insert(UUID.randomUUID(), account, beneficiary, amount, currency,
-                Instant.now().plus(expiresIn));
+                Instant.now().plus(expiresIn), source.tenantId());
         holds.addToHeld(account, amount);
         outbox.add(TOPIC, hold.id().toString(), "hold.placed", hold);
         return hold;
@@ -113,7 +117,8 @@ public class HoldService {
     }
 
     public Hold get(UUID id) {
-        return holds.find(id).orElseThrow(() -> new NotFoundException("hold " + id + " not found"));
+        return holds.find(id).filter(h -> Tenant.canSee(h.tenantId()))
+                .orElseThrow(() -> new NotFoundException("hold " + id + " not found"));
     }
 
     private Hold release(Hold hold, Hold.Status status) {
@@ -125,7 +130,8 @@ public class HoldService {
     }
 
     private Hold lockPending(UUID id) {
-        var hold = holds.lock(id).orElseThrow(() -> new NotFoundException("hold " + id + " not found"));
+        var hold = holds.lock(id).filter(h -> Tenant.canSee(h.tenantId()))
+                .orElseThrow(() -> new NotFoundException("hold " + id + " not found"));
         if (hold.status() != Hold.Status.PENDING) {
             throw new HoldException(NOT_PENDING, "hold " + id + " is already " + hold.status().name().toLowerCase());
         }
@@ -136,7 +142,7 @@ public class HoldService {
     }
 
     private static Account pick(java.util.List<Account> accounts, UUID id) {
-        return accounts.stream().filter(a -> a.id().equals(id)).findFirst()
+        return accounts.stream().filter(a -> a.id().equals(id)).filter(a -> Tenant.canSee(a.tenantId())).findFirst()
                 .orElseThrow(() -> new NotFoundException("account " + id + " not found"));
     }
 }

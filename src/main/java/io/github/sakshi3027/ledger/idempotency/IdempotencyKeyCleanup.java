@@ -30,8 +30,8 @@ public class IdempotencyKeyCleanup {
         int deleted;
         do {
             deleted = db.sql("""
-                    delete from idempotency_keys where key in (
-                        select key from idempotency_keys
+                    delete from idempotency_keys where (tenant_id, key) in (
+                        select tenant_id, key from idempotency_keys
                         where created_at < now() - make_interval(secs => :secs)
                         limit 1000
                     )

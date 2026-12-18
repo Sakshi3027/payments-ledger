@@ -8,7 +8,7 @@ import java.util.UUID;
  * the part of it reserved by open holds, available() is what can be spent.
  */
 public record Account(UUID id, String name, String currency, boolean allowNegative, long balance, long held,
-        Instant createdAt) {
+        Instant createdAt, UUID tenantId) {
 
     public long available() {
         return balance - held;

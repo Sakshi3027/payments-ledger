@@ -14,6 +14,8 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import io.github.sakshi3027.ledger.tenant.Tenant;
+
 @Service
 public class IdempotencyService {
 
@@ -46,10 +48,11 @@ public class IdempotencyService {
     public StoredResponse execute(String key, String requestHash, Supplier<StoredResponse> work,
             Function<RuntimeException, StoredResponse> finalError) {
         int claimed = db.sql("""
-                insert into idempotency_keys (key, request_hash, status, body)
-                values (:key, :hash, 0, '')
-                on conflict (key) do nothing
+                insert into idempotency_keys (tenant_id, key, request_hash, status, body)
+                values (:tenant, :key, :hash, 0, '')
+                on conflict (tenant_id, key) do nothing
                 """)
+                .param("tenant", Tenant.currentOrDefault())
                 .param("key", key)
                 .param("hash", requestHash)
                 .update();
@@ -67,7 +70,11 @@ public class IdempotencyService {
                 throw e; // not final, let the whole thing roll back
             }
         }
-        db.sql("update idempotency_keys set status = :status, body = :body, location = :location where key = :key")
+        db.sql("""
+                update idempotency_keys set status = :status, body = :body, location = :location
+                where tenant_id = :tenant and key = :key
+                """)
+                .param("tenant", Tenant.currentOrDefault())
                 .param("status", result.status())
                 .param("body", result.body())
                 .param("location", result.location())
@@ -77,8 +84,8 @@ public class IdempotencyService {
     }
 
     private StoredResponse replay(String key, String requestHash) {
-        var row = db.sql("select request_hash, status, body, location from idempotency_keys where key = ?")
-                .param(key)
+        var row = db.sql("select request_hash, status, body, location from idempotency_keys where tenant_id = ? and key = ?")
+                .params(Tenant.currentOrDefault(), key)
                 .query((rs, n) -> new Object[] { rs.getString(1), rs.getInt(2), rs.getString(3), rs.getString(4) })
                 .single();
         if (!row[0].equals(requestHash)) {

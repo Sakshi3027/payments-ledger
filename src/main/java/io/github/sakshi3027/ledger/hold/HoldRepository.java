@@ -20,12 +20,13 @@ public class HoldRepository {
         this.db = db;
     }
 
-    public Hold insert(UUID id, UUID account, UUID beneficiary, long amount, String currency, Instant expiresAt) {
+    public Hold insert(UUID id, UUID account, UUID beneficiary, long amount, String currency, Instant expiresAt,
+            UUID tenant) {
         return db.sql("""
-                insert into holds (id, account_id, beneficiary_id, amount, currency, expires_at)
-                values (?, ?, ?, ?, ?, ?) returning *
+                insert into holds (id, account_id, beneficiary_id, amount, currency, expires_at, tenant_id)
+                values (?, ?, ?, ?, ?, ?, ?) returning *
                 """)
-                .params(id, account, beneficiary, amount, currency, Timestamp.from(expiresAt))
+                .params(id, account, beneficiary, amount, currency, Timestamp.from(expiresAt), tenant)
                 .query(HoldRepository::map)
                 .single();
     }
@@ -70,6 +71,7 @@ public class HoldRepository {
                 rs.getObject("beneficiary_id", UUID.class), rs.getLong("amount"), rs.getString("currency"),
                 Hold.Status.valueOf(rs.getString("status")), (Long) rs.getObject("captured_amount"),
                 rs.getObject("transfer_id", UUID.class), rs.getTimestamp("expires_at").toInstant(),
-                rs.getTimestamp("created_at").toInstant(), closed == null ? null : closed.toInstant());
+                rs.getTimestamp("created_at").toInstant(), closed == null ? null : closed.toInstant(),
+                rs.getObject("tenant_id", UUID.class));
     }
 }
