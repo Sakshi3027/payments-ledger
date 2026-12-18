@@ -5,6 +5,7 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
+import io.github.sakshi3027.ledger.hold.HoldException;
 import io.github.sakshi3027.ledger.idempotency.IdempotencyConflictException;
 import io.github.sakshi3027.ledger.transfer.TransferException;
 
@@ -23,6 +24,9 @@ public class ErrorHandler {
         }
         if (e instanceof TransferException te) {
             return new ErrorHandler().cantTransfer(te);
+        }
+        if (e instanceof HoldException he) {
+            return new ErrorHandler().holdRefused(he);
         }
         return null;
     }
@@ -43,6 +47,14 @@ public class ErrorHandler {
     // wrong currency). retrying won't help, so 422 and not 5xx
     @ExceptionHandler(TransferException.class)
     ProblemDetail cantTransfer(TransferException e) {
+        var p = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_ENTITY, e.getMessage());
+        p.setTitle(e.reason().name().toLowerCase().replace('_', ' '));
+        p.setProperty("reason", e.reason());
+        return p;
+    }
+
+    @ExceptionHandler(HoldException.class)
+    ProblemDetail holdRefused(HoldException e) {
         var p = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_ENTITY, e.getMessage());
         p.setTitle(e.reason().name().toLowerCase().replace('_', ' '));
         p.setProperty("reason", e.reason());

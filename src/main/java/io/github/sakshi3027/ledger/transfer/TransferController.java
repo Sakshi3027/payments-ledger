@@ -1,10 +1,8 @@
 package io.github.sakshi3027.ledger.transfer;
 
-import java.net.URI;
 import java.util.List;
 import java.util.UUID;
 
-import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -14,13 +12,8 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
-
 import io.github.sakshi3027.ledger.account.AccountService;
-import io.github.sakshi3027.ledger.api.ErrorHandler;
-import io.github.sakshi3027.ledger.idempotency.IdempotencyService;
-import io.github.sakshi3027.ledger.idempotency.StoredResponse;
+import io.github.sakshi3027.ledger.idempotency.Idempotent;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -35,16 +28,14 @@ public class TransferController {
     private final TransferService transfers;
     private final TransferRepository repo;
     private final AccountService accounts;
-    private final IdempotencyService idempotency;
-    private final ObjectMapper json;
+    private final Idempotent idempotent;
 
     public TransferController(TransferService transfers, TransferRepository repo, AccountService accounts,
-            IdempotencyService idempotency, ObjectMapper json) {
+            Idempotent idempotent) {
         this.transfers = transfers;
         this.repo = repo;
         this.accounts = accounts;
-        this.idempotency = idempotency;
-        this.json = json;
+        this.idempotent = idempotent;
     }
 
     /** amount in minor units: {"amount": 1050, "currency": "USD"} moves $10.50 */
@@ -64,31 +55,11 @@ public class TransferController {
     @PostMapping("/transfers")
     ResponseEntity<String> create(
             @RequestHeader("Idempotency-Key") @Size(min = 1, max = 255) String key,
-            @Valid @RequestBody NewTransfer req) throws JsonProcessingException {
-        var hash = IdempotencyService.hash(json.writeValueAsString(req));
-        var result = idempotency.execute(key, hash, () -> {
+            @Valid @RequestBody NewTransfer req) {
+        return idempotent.run(key, "POST /transfers", req, () -> {
             var t = transfers.transfer(req.from(), req.to(), req.amount(), req.currency(), req.description());
-            return StoredResponse.of(201, write(t), "/transfers/" + t.id());
-        }, e -> {
-            var problem = ErrorHandler.finalProblem(e);
-            return problem == null ? null : StoredResponse.of(problem.getStatus(), write(problem), null);
+            return new Idempotent.Result(201, t, "/transfers/" + t.id());
         });
-
-        var response = ResponseEntity.status(result.status())
-                .contentType(result.status() >= 400 ? MediaType.APPLICATION_PROBLEM_JSON : MediaType.APPLICATION_JSON)
-                .header("Idempotent-Replayed", String.valueOf(result.replayed()));
-        if (result.location() != null) {
-            response.location(URI.create(result.location()));
-        }
-        return response.body(result.body());
-    }
-
-    private String write(Object o) {
-        try {
-            return json.writeValueAsString(o);
-        } catch (JsonProcessingException e) {
-            throw new IllegalStateException(e);
-        }
     }
 
     @GetMapping("/transfers/{id}")
