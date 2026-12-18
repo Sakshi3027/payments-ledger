@@ -51,10 +51,11 @@ public class TransferService {
                     + source.currency() + " and " + target.currency());
         }
         // safe to check here: we hold the lock, nobody else can move this
-        // account's money until we commit
-        if (!source.allowNegative() && source.balance() < amount) {
-            throw new TransferException(INSUFFICIENT_FUNDS, "account " + from + " has " + source.balance()
-                    + ", needs " + amount);
+        // account's money until we commit. available, not balance: money
+        // promised to an open hold can't be spent again
+        if (!source.allowNegative() && source.available() < amount) {
+            throw new TransferException(INSUFFICIENT_FUNDS, "account " + from + " has " + source.available()
+                    + " available, needs " + amount);
         }
 
         Transfer t = repo.insert(new Transfer(UUID.randomUUID(), from, to, amount, currency, description, null));

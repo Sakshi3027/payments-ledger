@@ -10,6 +10,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 import io.github.sakshi3027.ledger.account.Account;
+import io.github.sakshi3027.ledger.account.AccountRepository;
 
 @Repository
 public class TransferRepository {
@@ -29,7 +30,7 @@ public class TransferRepository {
         return db.sql("select * from accounts where id in (:x, :y) order by id for update")
                 .param("x", x)
                 .param("y", y)
-                .query(TransferRepository::mapAccount)
+                .query(AccountRepository::map)
                 .list();
     }
 
@@ -86,8 +87,4 @@ public class TransferRepository {
                 rs.getString("description"), rs.getTimestamp("created_at").toInstant());
     }
 
-    static Account mapAccount(ResultSet rs, int row) throws SQLException {
-        return new Account(rs.getObject("id", UUID.class), rs.getString("name"), rs.getString("currency"),
-                rs.getBoolean("allow_negative"), rs.getLong("balance"), rs.getTimestamp("created_at").toInstant());
-    }
 }

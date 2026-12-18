@@ -40,13 +40,14 @@ public class AccountRepository {
                 .optional();
     }
 
-    static Account map(ResultSet rs, int row) throws SQLException {
+    public static Account map(ResultSet rs, int row) throws SQLException {
         return new Account(
                 rs.getObject("id", UUID.class),
                 rs.getString("name"),
                 rs.getString("currency"),
                 rs.getBoolean("allow_negative"),
                 rs.getLong("balance"),
+                rs.getLong("held"),
                 rs.getTimestamp("created_at").toInstant());
     }
 }

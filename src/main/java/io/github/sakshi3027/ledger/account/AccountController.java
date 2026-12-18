@@ -35,10 +35,12 @@ public class AccountController {
     }
 
     /** balance in minor units: {"balance": 1050, "currency": "USD"} is $10.50 */
-    public record AccountView(UUID id, String name, String currency, AccountType type, long balance, Instant createdAt) {
+    public record AccountView(UUID id, String name, String currency, AccountType type, long balance, long held,
+            long available, Instant createdAt) {
         static AccountView of(Account a) {
             return new AccountView(a.id(), a.name(), a.currency(),
-                    a.allowNegative() ? AccountType.SYSTEM : AccountType.CUSTOMER, a.balance(), a.createdAt());
+                    a.allowNegative() ? AccountType.SYSTEM : AccountType.CUSTOMER, a.balance(), a.held(),
+                    a.available(), a.createdAt());
         }
     }
 
