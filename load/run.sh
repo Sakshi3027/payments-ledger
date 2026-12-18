@@ -22,7 +22,7 @@ KEY=$(curl -s -XPOST localhost:8080/admin/tenants -H "Authorization: Bearer $ADM
 
 for mode in $MODES; do
   echo "--- $mode, $RATE req/s for $DURATION"
-  docker run --rm --network host -v "$PWD/load:/load" grafana/k6:0.55.0 run --quiet \
+  docker run --rm --network host -u "$(id -u):$(id -g)" -v "$PWD/load:/load" grafana/k6:0.55.0 run --quiet \
     -e BASE=http://localhost:8080 -e KEY="$KEY" -e MODE="$mode" -e SHARDS="$SHARDS" -e RATE="$RATE" -e DURATION="$DURATION" \
     --summary-export "/load/results/${OUT:-$mode}.json" /load/transfers.js | tail -25
 done
