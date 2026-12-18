@@ -44,6 +44,37 @@ class OutboxRelayTest {
     @Value("${spring.kafka.bootstrap-servers}")
     String bootstrap;
 
+    @Autowired
+    org.testcontainers.containers.GenericContainer<?> kafka;
+
+    @Autowired
+    org.springframework.jdbc.core.simple.JdbcClient db;
+
+    @Test
+    void kafkaDownMeansEventsWaitNotDisappear() {
+        var bank = accounts.open("bank", "USD", AccountType.SYSTEM).id();
+        var bob = accounts.open("bob", "USD", AccountType.CUSTOMER).id();
+        await().atMost(Duration.ofSeconds(30)).until(() -> outbox.unpublished() == 0);
+
+        var docker = kafka.getDockerClient();
+        docker.stopContainerCmd(kafka.getContainerId()).exec();
+        try {
+            // transfers keep working with kafka gone, their events just queue up
+            var waiting = new ArrayList<UUID>();
+            for (int i = 0; i < 20; i++) {
+                waiting.add(transfers.transfer(bank, bob, 10, "USD", "while kafka is down").id());
+            }
+            await().during(Duration.ofSeconds(3)).atMost(Duration.ofSeconds(5))
+                    .until(() -> outbox.unpublished() >= 20);
+        } finally {
+            docker.startContainerCmd(kafka.getContainerId()).exec();
+        }
+        // and they all go out once it's back
+        await().atMost(Duration.ofSeconds(60)).until(() -> outbox.unpublished() == 0);
+        assertThat(db.sql("select count(*) from outbox where payload->>'description' = 'while kafka is down' and published_at is not null")
+                .query(Long.class).single()).isEqualTo(20);
+    }
+
     @Test
     void everyTransferReachesKafkaInOrderWithItsEventId() {
         var bank = accounts.open("bank", "USD", AccountType.SYSTEM).id();
