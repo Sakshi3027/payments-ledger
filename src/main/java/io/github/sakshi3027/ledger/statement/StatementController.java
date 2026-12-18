@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
+@io.swagger.v3.oas.annotations.tags.Tag(name = "Statements", description = "Balance at a past moment and monthly statements")
 public class StatementController {
 
     private final StatementService statements;

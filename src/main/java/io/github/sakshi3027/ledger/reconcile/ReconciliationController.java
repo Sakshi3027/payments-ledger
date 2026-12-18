@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.RestController;
 import io.github.sakshi3027.ledger.api.NotFoundException;
 
 @RestController
+@io.swagger.v3.oas.annotations.tags.Tag(name = "Admin", description = "Reconciliation, needs the admin token")
 @RequestMapping("/admin/reconciliation")
 public class ReconciliationController {
 

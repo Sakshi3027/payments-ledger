@@ -23,6 +23,7 @@ import jakarta.validation.constraints.Size;
 
 /** every write takes an Idempotency-Key, same as transfers */
 @RestController
+@io.swagger.v3.oas.annotations.tags.Tag(name = "Holds", description = "Authorize now, capture or void later")
 @RequestMapping("/holds")
 public class HoldController {
 

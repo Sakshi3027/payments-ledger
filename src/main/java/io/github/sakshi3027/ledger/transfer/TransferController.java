@@ -23,6 +23,7 @@ import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 
 @RestController
+@io.swagger.v3.oas.annotations.tags.Tag(name = "Transfers", description = "Move money, split payments, refunds and statements")
 public class TransferController {
 
     private final TransferService transfers;

@@ -19,6 +19,7 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 @RestController
+@io.swagger.v3.oas.annotations.tags.Tag(name = "Accounts", description = "Open accounts and read balances")
 @RequestMapping("/accounts")
 public class AccountController {
 

@@ -17,6 +17,7 @@ import jakarta.validation.constraints.Size;
 
 /** behind the admin token, see ApiKeyFilter */
 @RestController
+@io.swagger.v3.oas.annotations.tags.Tag(name = "Admin", description = "Tenants and api keys, needs the admin token")
 @RequestMapping("/admin")
 public class TenantController {
 
