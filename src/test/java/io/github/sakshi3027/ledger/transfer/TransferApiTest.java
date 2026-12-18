@@ -2,6 +2,8 @@ package io.github.sakshi3027.ledger.transfer;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -46,7 +48,11 @@ class TransferApiTest {
     }
 
     ResultActions send(UUID from, UUID to, long amount) throws Exception {
-        return http.perform(post("/transfers").contentType(MediaType.APPLICATION_JSON).content("""
+        return send(UUID.randomUUID().toString(), from, to, amount);
+    }
+
+    ResultActions send(String key, UUID from, UUID to, long amount) throws Exception {
+        return http.perform(post("/transfers").header("Idempotency-Key", key).contentType(MediaType.APPLICATION_JSON).content("""
                 {"from":"%s","to":"%s","amount":%d,"currency":"USD","description":"lunch"}
                 """.formatted(from, to, amount)));
     }
@@ -82,6 +88,45 @@ class TransferApiTest {
     void notEnoughMoneyIs422() throws Exception {
         send(alice, bob, 5_001).andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.reason").value("INSUFFICIENT_FUNDS"));
+    }
+
+    @Test
+    void retryWithTheSameKeyDoesntMoveMoneyTwice() throws Exception {
+        var key = UUID.randomUUID().toString();
+        var first = send(key, alice, bob, 1_000).andExpect(status().isCreated())
+                .andExpect(header().string("Idempotent-Replayed", "false"))
+                .andReturn().getResponse();
+        send(key, alice, bob, 1_000).andExpect(status().isCreated())
+                .andExpect(header().string("Idempotent-Replayed", "true"))
+                .andExpect(header().string("Location", first.getHeader("Location")))
+                .andExpect(content().string(first.getContentAsString()));
+        http.perform(get("/accounts/" + alice + "/entries")).andExpect(jsonPath("$.balance").value(4000));
+    }
+
+    @Test
+    void aRefusalIsReplayedToo() throws Exception {
+        var key = UUID.randomUUID().toString();
+        send(key, alice, bob, 9_999).andExpect(status().isUnprocessableEntity());
+        // money arrives in between, but the retry is still the same request
+        transfers.transfer(accounts.open("bank2", "USD", AccountType.SYSTEM).id(), alice, 10_000, "USD", null);
+        send(key, alice, bob, 9_999).andExpect(status().isUnprocessableEntity())
+                .andExpect(header().string("Idempotent-Replayed", "true"))
+                .andExpect(header().string("Content-Type", "application/problem+json"));
+    }
+
+    @Test
+    void sameKeyDifferentAmountIsRefused() throws Exception {
+        var key = UUID.randomUUID().toString();
+        send(key, alice, bob, 100).andExpect(status().isCreated());
+        send(key, alice, bob, 200).andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.title").value("idempotency key reused"));
+    }
+
+    @Test
+    void keyIsRequired() throws Exception {
+        http.perform(post("/transfers").contentType(MediaType.APPLICATION_JSON).content("""
+                {"from":"%s","to":"%s","amount":1,"currency":"USD"}
+                """.formatted(alice, bob))).andExpect(status().isBadRequest());
     }
 
     @Test
