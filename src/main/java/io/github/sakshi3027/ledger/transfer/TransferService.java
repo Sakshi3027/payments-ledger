@@ -1,0 +1,71 @@
+package io.github.sakshi3027.ledger.transfer;
+
+import static io.github.sakshi3027.ledger.transfer.TransferException.Reason.CURRENCY_MISMATCH;
+import static io.github.sakshi3027.ledger.transfer.TransferException.Reason.INSUFFICIENT_FUNDS;
+import static io.github.sakshi3027.ledger.transfer.TransferException.Reason.SAME_ACCOUNT;
+
+import java.util.List;
+import java.util.UUID;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import io.github.sakshi3027.ledger.account.Account;
+import io.github.sakshi3027.ledger.api.NotFoundException;
+
+@Service
+public class TransferService {
+
+    private final TransferRepository repo;
+
+    public TransferService(TransferRepository repo) {
+        this.repo = repo;
+    }
+
+    /**
+     * moves amount (minor units) from one account to another. everything
+     * happens in one transaction: both accounts locked, funds checked, the
+     * transfer and its two entries written, both balances updated. either all
+     * of it commits or none of it does.
+     */
+    @Transactional
+    public Transfer transfer(UUID from, UUID to, long amount, String currency, String description) {
+        if (amount <= 0) {
+            throw new IllegalArgumentException("amount must be positive");
+        }
+        if (from.equals(to)) {
+            throw new TransferException(SAME_ACCOUNT, "can't transfer from an account to itself");
+        }
+
+        List<Account> locked = repo.lockInOrder(from, to);
+        Account source = pick(locked, from);
+        Account target = pick(locked, to);
+
+        if (!source.currency().equals(currency) || !target.currency().equals(currency)) {
+            throw new TransferException(CURRENCY_MISMATCH, "transfer is in " + currency + " but the accounts are "
+                    + source.currency() + " and " + target.currency());
+        }
+        // safe to check here: we hold the lock, nobody else can move this
+        // account's money until we commit
+        if (!source.allowNegative() && source.balance() < amount) {
+            throw new TransferException(INSUFFICIENT_FUNDS, "account " + from + " has " + source.balance()
+                    + ", needs " + amount);
+        }
+
+        Transfer t = repo.insert(new Transfer(UUID.randomUUID(), from, to, amount, currency, description, null));
+        repo.insertEntry(t.id(), from, -amount);
+        repo.insertEntry(t.id(), to, amount);
+        repo.addToBalance(from, -amount);
+        repo.addToBalance(to, amount);
+        return t;
+    }
+
+    public Transfer get(UUID id) {
+        return repo.find(id).orElseThrow(() -> new NotFoundException("transfer " + id + " not found"));
+    }
+
+    private static Account pick(List<Account> accounts, UUID id) {
+        return accounts.stream().filter(a -> a.id().equals(id)).findFirst()
+                .orElseThrow(() -> new NotFoundException("account " + id + " not found"));
+    }
+}
