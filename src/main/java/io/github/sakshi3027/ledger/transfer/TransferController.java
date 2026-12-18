@@ -38,13 +38,31 @@ public class TransferController {
         this.idempotent = idempotent;
     }
 
-    /** amount in minor units: {"amount": 1050, "currency": "USD"} moves $10.50 */
+    /**
+     * amount in minor units: {"amount": 1050, "currency": "USD"} moves $10.50.
+     * with a fee, fee.amount of it goes to fee.account and the rest to "to"
+     */
     public record NewTransfer(
             @NotNull UUID from,
             @NotNull UUID to,
             @Positive long amount,
             @NotNull @Pattern(regexp = "[A-Z]{3}") String currency,
+            @Size(max = 500) String description,
+            @Valid Fee fee) {
+    }
+
+    public record Fee(@NotNull UUID account, @Positive long amount) {
+    }
+
+    /** one payer, up to 10 payees, all in one transaction */
+    public record NewPayment(
+            @NotNull UUID from,
+            @NotNull @Size(min = 1, max = 10) java.util.List<@Valid PayLeg> legs,
+            @NotNull @Pattern(regexp = "[A-Z]{3}") String currency,
             @Size(max = 500) String description) {
+    }
+
+    public record PayLeg(@NotNull UUID to, @Positive long amount) {
     }
 
     /**
@@ -57,9 +75,28 @@ public class TransferController {
             @RequestHeader("Idempotency-Key") @Size(min = 1, max = 255) String key,
             @Valid @RequestBody NewTransfer req) {
         return idempotent.run(key, "POST /transfers", req, () -> {
-            var t = transfers.transfer(req.from(), req.to(), req.amount(), req.currency(), req.description());
+            var t = req.fee() == null
+                    ? transfers.transfer(req.from(), req.to(), req.amount(), req.currency(), req.description())
+                    : transfers.transferWithFee(req.from(), req.to(), req.amount(), req.fee().account(),
+                            req.fee().amount(), req.currency(), req.description());
             return new Idempotent.Result(201, t, "/transfers/" + t.id());
         });
+    }
+
+    @PostMapping("/payments")
+    ResponseEntity<String> pay(@RequestHeader("Idempotency-Key") @Size(min = 1, max = 255) String key,
+            @Valid @RequestBody NewPayment req) {
+        return idempotent.run(key, "POST /payments", req, () -> {
+            var legs = req.legs().stream().map(l -> new Leg(l.to(), l.amount())).toList();
+            var t = transfers.pay(req.from(), legs, req.currency(), req.description());
+            return new Idempotent.Result(201, t, "/transfers/" + t.id());
+        });
+    }
+
+    @GetMapping("/transfers/{id}/entries")
+    List<Entry> entries(@PathVariable UUID id) {
+        transfers.get(id);
+        return repo.entriesOf(id);
     }
 
     @GetMapping("/transfers/{id}")

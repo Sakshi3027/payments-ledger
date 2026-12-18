@@ -142,6 +142,30 @@ class TransferApiTest {
     }
 
     @Test
+    void transferWithAFeeAndASplitPayment() throws Exception {
+        var fees = accounts.open("fees", "USD", AccountType.SYSTEM).id();
+        var carol = accounts.open("carol", "USD", AccountType.CUSTOMER).id();
+        http.perform(post("/transfers").header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                                {"from":"%s","to":"%s","amount":1000,"currency":"USD","fee":{"account":"%s","amount":30}}
+                                """.formatted(alice, bob, fees)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.legs").value(2));
+        http.perform(get("/accounts/" + bob)).andExpect(jsonPath("$.balance").value(970));
+
+        var paid = http.perform(post("/payments").header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                                {"from":"%s","currency":"USD","legs":[{"to":"%s","amount":600},{"to":"%s","amount":300},{"to":"%s","amount":100}]}
+                                """.formatted(alice, bob, carol, fees)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.amount").value(1000))
+                .andReturn().getResponse().getContentAsString();
+        String id = com.jayway.jsonpath.JsonPath.read(paid, "$.id");
+        http.perform(get("/transfers/" + id + "/entries")).andExpect(jsonPath("$.length()").value(4));
+        http.perform(get("/accounts/" + alice)).andExpect(jsonPath("$.balance").value(3000));
+    }
+
+    @Test
     void keyIsRequired() throws Exception {
         http.perform(post("/transfers").contentType(MediaType.APPLICATION_JSON).content("""
                 {"from":"%s","to":"%s","amount":1,"currency":"USD"}
