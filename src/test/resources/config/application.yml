@@ -3,3 +3,4 @@ ledger:
   outbox:
     relay:
       enabled: false
+  admin-token: test-admin-token

@@ -19,6 +19,8 @@ spring:
         max.block.ms: 5000     # kafka down shouldn't hang the relay for a minute
 
 ledger:
+  # bearer token for /admin. empty means the admin api is switched off
+  admin-token: ${LEDGER_ADMIN_TOKEN:}
   reconciliation:
     every: 1h
   outbox:
