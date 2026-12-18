@@ -1,0 +1,56 @@
+# promtool test rules deploy/alerts_test.yml
+rule_files: [alerts.yml]
+evaluation_interval: 15s
+
+tests:
+  - interval: 15s
+    input_series:
+      - series: 'ledger_reconciliation_problems{instance="ledger:8080"}'
+        values: '0 0 2 2'
+    alert_rule_test:
+      - eval_time: 15s
+        alertname: LedgerBooksDontBalance
+        exp_alerts: []
+      - eval_time: 30s
+        alertname: LedgerBooksDontBalance
+        exp_alerts:
+          - exp_labels: {severity: page, instance: "ledger:8080"}
+            exp_annotations:
+              summary: "reconciliation found 2 problems in the books"
+              description: "The last reconciliation run disagreed with the entries. GET /admin/reconciliation/latest has the details. Stop manual fixes until it's understood."
+
+  # kafka out for a few minutes: the oldest event keeps getting older
+  - interval: 30s
+    input_series:
+      - series: 'ledger_outbox_oldest_unpublished_seconds{instance="ledger:8080"}'
+        values: '0 0 30+30x10'
+    alert_rule_test:
+      - eval_time: 1m30s
+        alertname: LedgerOutboxLagging
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: LedgerOutboxLagging
+        exp_alerts:
+          - exp_labels: {severity: ticket, instance: "ledger:8080"}
+            exp_annotations:
+              summary: "oldest unpublished event is 4m 30s old"
+              description: "Transfers are fine, but downstream systems aren't hearing about them. Usually kafka is down or unreachable. Events are safe in the outbox and go out once it's back."
+
+  # a short blip doesn't page, sustained 5xx does
+  - interval: 1m
+    input_series:
+      - series: 'http_server_requests_seconds_count{status="201", uri="/transfers", method="POST"}'
+        values: '0+100x20'
+      - series: 'http_server_requests_seconds_count{status="500", uri="/transfers", method="POST"}'
+        values: '0+5x20'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: LedgerServerErrors
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: LedgerServerErrors
+        exp_alerts:
+          - exp_labels: {severity: page}
+            exp_annotations:
+              summary: "4.762% of requests are failing with 5xx"
+              description: "4xx (not enough money, bad input) is normal and not counted here. 5xx means the ledger itself is failing, usually the database."

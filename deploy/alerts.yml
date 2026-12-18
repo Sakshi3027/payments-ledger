@@ -1,0 +1,57 @@
+# alert rules for the ledger. unit tested with promtool, see alerts_test.yml
+# (make alerts-test, also in ci).
+groups:
+  - name: ledger
+    rules:
+      # the one that matters most: the books don't add up. money appeared,
+      # vanished, or a cached balance drifted from its entries.
+      - alert: LedgerBooksDontBalance
+        expr: ledger_reconciliation_problems > 0
+        labels: {severity: page}
+        annotations:
+          summary: "reconciliation found {{ $value }} problems in the books"
+          description: "The last reconciliation run disagreed with the entries. GET /admin/reconciliation/latest has the details. Stop manual fixes until it's understood."
+
+      # reconciliation not running is almost as bad as it failing: nobody
+      # would notice the books drifting
+      - alert: LedgerReconciliationStale
+        expr: ledger_reconciliation_last_run_seconds > 0 and time() - ledger_reconciliation_last_run_seconds > 2 * 3600
+        labels: {severity: ticket}
+        annotations:
+          summary: "no reconciliation for {{ $value | humanizeDuration }}"
+          description: "The hourly reconciliation job hasn't recorded a run. Check the app logs for errors in ReconciliationJob."
+
+      - alert: LedgerOutboxLagging
+        expr: ledger_outbox_oldest_unpublished_seconds > 60
+        for: 2m
+        labels: {severity: ticket}
+        annotations:
+          summary: "oldest unpublished event is {{ $value | humanizeDuration }} old"
+          description: "Transfers are fine, but downstream systems aren't hearing about them. Usually kafka is down or unreachable. Events are safe in the outbox and go out once it's back."
+
+      - alert: LedgerDown
+        expr: up{job="ledger"} == 0
+        for: 1m
+        labels: {severity: page}
+        annotations:
+          summary: "{{ $labels.instance }} isn't answering scrapes"
+          description: "The ledger is down or its metrics endpoint is unreachable."
+
+      - alert: LedgerServerErrors
+        expr: |
+          sum(rate(http_server_requests_seconds_count{status=~"5.."}[5m]))
+            / sum(rate(http_server_requests_seconds_count[5m])) > 0.01
+        for: 5m
+        labels: {severity: page}
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of requests are failing with 5xx"
+          description: "4xx (not enough money, bad input) is normal and not counted here. 5xx means the ledger itself is failing, usually the database."
+
+      - alert: LedgerSlowTransfers
+        expr: |
+          histogram_quantile(0.99, sum by (le) (rate(http_server_requests_seconds_bucket{uri="/transfers", method="POST"}[5m]))) > 0.5
+        for: 5m
+        labels: {severity: ticket}
+        annotations:
+          summary: "p99 transfer latency is {{ $value | humanizeDuration }}"
+          description: "Transfers wait on row locks and a commit. Check for a hot account (everyone paying the same merchant) and postgres disk latency."
