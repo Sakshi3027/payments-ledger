@@ -12,14 +12,19 @@ import org.springframework.transaction.annotation.Transactional;
 
 import io.github.sakshi3027.ledger.account.Account;
 import io.github.sakshi3027.ledger.api.NotFoundException;
+import io.github.sakshi3027.ledger.outbox.OutboxRepository;
 
 @Service
 public class TransferService {
 
-    private final TransferRepository repo;
+    public static final String TOPIC = "ledger.transfers";
 
-    public TransferService(TransferRepository repo) {
+    private final TransferRepository repo;
+    private final OutboxRepository outbox;
+
+    public TransferService(TransferRepository repo, OutboxRepository outbox) {
         this.repo = repo;
+        this.outbox = outbox;
     }
 
     /**
@@ -57,6 +62,8 @@ public class TransferService {
         repo.insertEntry(t.id(), to, amount);
         repo.addToBalance(from, -amount);
         repo.addToBalance(to, amount);
+        // same transaction: the event exists if and only if the transfer does
+        outbox.add(TOPIC, t.id().toString(), "transfer.created", t);
         return t;
     }
 
