@@ -17,7 +17,15 @@ public class AccountService {
     }
 
     public Account open(String name, String currency, AccountType type) {
-        return accounts.insert(UUID.randomUUID(), name, currency, type == AccountType.SYSTEM);
+        return open(name, currency, type, 0);
+    }
+
+    /** shards > 0 for an account that receives a lot of concurrent payments, see V12__balance_shards.sql */
+    public Account open(String name, String currency, AccountType type, int shards) {
+        if (shards < 0 || shards > 64) {
+            throw new IllegalArgumentException("shards must be 0 to 64");
+        }
+        return accounts.insert(UUID.randomUUID(), name, currency, type == AccountType.SYSTEM, shards);
     }
 
     /** another tenant's account is "not found", not "forbidden": we don't confirm it exists */

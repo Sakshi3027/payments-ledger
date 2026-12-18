@@ -54,6 +54,10 @@ public class HoldService {
             throw new TransferException(SAME_ACCOUNT, "a hold can't pay the account it's on");
         }
         var locked = accounts.lockInOrder(account, beneficiary);
+        if (pick(locked, account).shards() > 0) {
+            accounts.foldShards(account); // the hold has to see the whole balance
+            locked = accounts.lockInOrder(account, beneficiary);
+        }
         Account source = pick(locked, account);
         Account target = pick(locked, beneficiary);
         if (!target.tenantId().equals(source.tenantId())) {

@@ -32,7 +32,7 @@ public class ReconciliationService {
     public ReconciliationReport run() {
         var mismatches = db.sql("""
                 select a.id, a.balance, coalesce(sum(e.amount), 0) as from_entries
-                from accounts a left join entries e on e.account_id = a.id
+                from account_balances a left join entries e on e.account_id = a.id
                 group by a.id, a.balance
                 having a.balance <> coalesce(sum(e.amount), 0)
                 """)
@@ -66,7 +66,7 @@ public class ReconciliationService {
                 having t.refunded <> coalesce(sum(r.amount), 0)
                 """).query(UUID.class).list();
 
-        var totals = db.sql("select currency, sum(balance) from accounts group by currency order by currency")
+        var totals = db.sql("select currency, sum(balance) from account_balances group by currency order by currency")
                 .query((rs, n) -> new CurrencyTotal(rs.getString(1).trim(), rs.getLong(2)))
                 .list();
 

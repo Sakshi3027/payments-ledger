@@ -38,6 +38,35 @@ public class TransferRepository {
                 .list();
     }
 
+    /** current state without locking, for accounts we only pay into (see TransferService.post) */
+    public List<Account> read(java.util.Collection<UUID> ids) {
+        return db.sql("select * from account_balances where id in (:ids)").param("ids", ids)
+                .query(AccountRepository::map).list();
+    }
+
+    /**
+     * moves everything sitting in an account's shards into accounts.balance.
+     * call with the account row already locked. locks every shard row, in
+     * shard order, so a debit sees the whole balance and nothing lands in a
+     * shard behind its back until commit.
+     */
+    public long foldShards(UUID account) {
+        long total = db.sql("select balance from account_shards where account_id = ? order by shard for update")
+                .param(account).query(Long.class).list().stream().mapToLong(Long::longValue).sum();
+        if (total > 0) {
+            db.sql("update account_shards set balance = 0 where account_id = ? and balance <> 0").param(account).update();
+            addToBalance(account, total);
+        }
+        return total;
+    }
+
+    /** money in for a sharded account: one random shard row, not the account row */
+    public void addToShard(UUID account, int shards, long amount) {
+        int shard = java.util.concurrent.ThreadLocalRandom.current().nextInt(shards);
+        db.sql("update account_shards set balance = balance + ? where account_id = ? and shard = ?")
+                .params(amount, account, shard).update();
+    }
+
     public Transfer insert(Transfer t) {
         return db.sql("""
                 insert into transfers (id, debit_account, credit_account, amount, currency, description, refund_of, legs, tenant_id)

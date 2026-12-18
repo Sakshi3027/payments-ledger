@@ -22,9 +22,13 @@ public class AccountRepository {
     }
 
     public Account insert(UUID id, String name, String currency, boolean allowNegative) {
-        return db.sql("""
-                insert into accounts (id, name, currency, allow_negative, tenant_id)
-                values (:id, :name, :currency, :allowNegative, :tenant)
+        return insert(id, name, currency, allowNegative, 0);
+    }
+
+    public Account insert(UUID id, String name, String currency, boolean allowNegative, int shards) {
+        var a = db.sql("""
+                insert into accounts (id, name, currency, allow_negative, tenant_id, shards)
+                values (:id, :name, :currency, :allowNegative, :tenant, :shards)
                 returning *
                 """)
                 .param("id", id)
@@ -32,12 +36,19 @@ public class AccountRepository {
                 .param("currency", currency)
                 .param("allowNegative", allowNegative)
                 .param("tenant", Tenant.currentOrDefault())
+                .param("shards", shards)
                 .query(AccountRepository::map)
                 .single();
+        if (shards > 0) {
+            db.sql("insert into account_shards (account_id, shard) select ?, g from generate_series(0, ? - 1) g")
+                    .params(id, shards).update();
+        }
+        return a;
     }
 
     public Optional<Account> find(UUID id) {
-        return db.sql("select * from accounts where id = :id")
+        // the view adds in shard balances
+        return db.sql("select * from account_balances where id = :id")
                 .param("id", id)
                 .query(AccountRepository::map)
                 .optional();
@@ -52,6 +63,7 @@ public class AccountRepository {
                 rs.getLong("balance"),
                 rs.getLong("held"),
                 rs.getTimestamp("created_at").toInstant(),
-                rs.getObject("tenant_id", UUID.class));
+                rs.getObject("tenant_id", UUID.class),
+                rs.getInt("shards"));
     }
 }

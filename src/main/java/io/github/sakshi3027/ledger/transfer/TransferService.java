@@ -141,8 +141,20 @@ public class TransferService {
 
         var ids = new java.util.ArrayList<UUID>(payees);
         ids.add(from);
-        List<Account> locked = repo.lockAll(ids);
+        // sharded accounts we only pay into aren't locked at all: their money
+        // lands on a random shard row instead, which is the point of sharding.
+        // everything else is locked as before, in one statement in id order.
+        var current = repo.read(ids);
+        var lockIds = ids.stream().filter(id -> id.equals(from) || shardsOf(current, id) == 0).toList();
+        List<Account> locked = new java.util.ArrayList<>(repo.lockAll(lockIds));
+        current.stream().filter(a -> !lockIds.contains(a.id())).forEach(locked::add);
         Account source = pick(locked, from);
+        if (source.shards() > 0) {
+            // paying out of a sharded account: pull its shards in first so the
+            // funds check sees the whole balance
+            repo.foldShards(from);
+            source = pick(repo.lockAll(List.of(from)), from);
+        }
         for (var id : ids) {
             var a = pick(locked, id);
             // money never crosses tenants. someone else's account looks the
@@ -169,7 +181,12 @@ public class TransferService {
         repo.addToBalance(from, -total);
         for (var leg : legs) {
             repo.insertEntry(t.id(), leg.to(), leg.amount());
-            repo.addToBalance(leg.to(), leg.amount());
+            int shards = pick(locked, leg.to()).shards();
+            if (shards > 0) {
+                repo.addToShard(leg.to(), shards, leg.amount());
+            } else {
+                repo.addToBalance(leg.to(), leg.amount());
+            }
         }
         // same transaction: the event exists if and only if the transfer does
         outbox.add(TOPIC, t.id().toString(), "transfer.created", new Event(t, repo.entriesOf(t.id())));
@@ -189,6 +206,10 @@ public class TransferService {
     public Transfer get(UUID id) {
         return repo.find(id).filter(t -> Tenant.canSee(t.tenantId()))
                 .orElseThrow(() -> new NotFoundException("transfer " + id + " not found"));
+    }
+
+    private static int shardsOf(List<Account> accounts, UUID id) {
+        return accounts.stream().filter(a -> a.id().equals(id)).mapToInt(Account::shards).findFirst().orElse(0);
     }
 
     private static Account pick(List<Account> accounts, UUID id) {
