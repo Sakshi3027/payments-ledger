@@ -32,6 +32,12 @@ class ReconciliationServiceTest {
     @Autowired
     JdbcClient db;
 
+    @Autowired
+    ReconciliationJob job;
+
+    @Autowired
+    io.micrometer.core.instrument.MeterRegistry metrics;
+
     @Test
     void cleanBooksThenADriftedBalanceGetsCaught() {
         var bank = accounts.open("bank", "USD", AccountType.SYSTEM).id();
@@ -58,5 +64,11 @@ class ReconciliationServiceTest {
             assertThat(m.fromEntries()).isEqualTo(3_000);
         });
         assertThat(report.currencyTotals()).contains(new ReconciliationReport.CurrencyTotal("USD", 100));
+
+        // the scheduled job records it and the metric shows it: bob's balance
+        // plus the USD total, two problems
+        job.runAndRecord();
+        assertThat(metrics.get("ledger_reconciliation_problems").gauge().value()).isEqualTo(2);
+        assertThat(job.latest()).hasValueSatisfying(r -> assertThat(r).contains(bob.toString()));
     }
 }

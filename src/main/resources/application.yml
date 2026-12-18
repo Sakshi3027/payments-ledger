@@ -19,6 +19,8 @@ spring:
         max.block.ms: 5000     # kafka down shouldn't hang the relay for a minute
 
 ledger:
+  reconciliation:
+    every: 1h
   outbox:
     relay:
       enabled: true
