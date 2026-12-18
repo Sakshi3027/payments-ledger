@@ -36,8 +36,8 @@ public class TransferRepository {
 
     public Transfer insert(Transfer t) {
         return db.sql("""
-                insert into transfers (id, debit_account, credit_account, amount, currency, description)
-                values (:id, :debit, :credit, :amount, :currency, :description)
+                insert into transfers (id, debit_account, credit_account, amount, currency, description, refund_of)
+                values (:id, :debit, :credit, :amount, :currency, :description, :refundOf)
                 returning *
                 """)
                 .param("id", t.id())
@@ -46,6 +46,7 @@ public class TransferRepository {
                 .param("amount", t.amount())
                 .param("currency", t.currency())
                 .param("description", t.description())
+                .param("refundOf", t.refundOf())
                 .query(TransferRepository::mapTransfer)
                 .single();
     }
@@ -58,6 +59,20 @@ public class TransferRepository {
 
     public void addToBalance(UUID accountId, long delta) {
         db.sql("update accounts set balance = balance + ? where id = ?").params(delta, accountId).update();
+    }
+
+    /** locks the transfer row, so two refunds of it can't both see the same refunded total */
+    public Optional<Transfer> lock(UUID id) {
+        return db.sql("select * from transfers where id = ? for update").param(id).query(TransferRepository::mapTransfer).optional();
+    }
+
+    public void addRefunded(UUID id, long amount) {
+        db.sql("update transfers set refunded = refunded + ? where id = ?").params(amount, id).update();
+    }
+
+    public List<Transfer> refundsOf(UUID id) {
+        return db.sql("select * from transfers where refund_of = ? order by created_at").param(id)
+                .query(TransferRepository::mapTransfer).list();
     }
 
     public Optional<Transfer> find(UUID id) {
@@ -84,7 +99,8 @@ public class TransferRepository {
     static Transfer mapTransfer(ResultSet rs, int row) throws SQLException {
         return new Transfer(rs.getObject("id", UUID.class), rs.getObject("debit_account", UUID.class),
                 rs.getObject("credit_account", UUID.class), rs.getLong("amount"), rs.getString("currency"),
-                rs.getString("description"), rs.getTimestamp("created_at").toInstant());
+                rs.getString("description"), rs.getTimestamp("created_at").toInstant(),
+                rs.getObject("refund_of", UUID.class), rs.getLong("refunded"));
     }
 
 }

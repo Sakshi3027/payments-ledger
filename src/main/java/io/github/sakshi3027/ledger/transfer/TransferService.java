@@ -2,6 +2,8 @@ package io.github.sakshi3027.ledger.transfer;
 
 import static io.github.sakshi3027.ledger.transfer.TransferException.Reason.CURRENCY_MISMATCH;
 import static io.github.sakshi3027.ledger.transfer.TransferException.Reason.INSUFFICIENT_FUNDS;
+import static io.github.sakshi3027.ledger.transfer.TransferException.Reason.NOT_REFUNDABLE;
+import static io.github.sakshi3027.ledger.transfer.TransferException.Reason.REFUND_TOO_LARGE;
 import static io.github.sakshi3027.ledger.transfer.TransferException.Reason.SAME_ACCOUNT;
 
 import java.util.List;
@@ -38,9 +40,48 @@ public class TransferService {
      */
     @Transactional
     public Transfer transfer(UUID from, UUID to, long amount, String currency, String description) {
+        return counted(() -> move(from, to, amount, currency, description, null));
+    }
+
+    /**
+     * sends amount (null for whatever is left) of a transfer back to where it
+     * came from. the original row is locked first, so concurrent refunds see
+     * each other's totals and can never add up to more than was paid.
+     */
+    @Transactional
+    public Transfer refund(UUID originalId, Long amount, String reason) {
+        return counted(() -> {
+            var original = repo.lock(originalId)
+                    .orElseThrow(() -> new NotFoundException("transfer " + originalId + " not found"));
+            if (original.refundOf() != null) {
+                throw new TransferException(NOT_REFUNDABLE, "transfer " + originalId + " is itself a refund");
+            }
+            long left = original.amount() - original.refunded();
+            long take = amount == null ? left : amount;
+            if (take <= 0 && amount == null) {
+                throw new TransferException(REFUND_TOO_LARGE, "transfer " + originalId + " is already fully refunded");
+            }
+            if (take > left) {
+                throw new TransferException(REFUND_TOO_LARGE, "only " + left + " of transfer " + originalId
+                        + " is left to refund, asked for " + take);
+            }
+            // the merchant needs the money to give back, same funds check as any transfer
+            var t = move(original.creditAccount(), original.debitAccount(), take, original.currency(),
+                    reason == null ? "refund of " + originalId : reason, originalId);
+            repo.addRefunded(originalId, take);
+            return t;
+        });
+    }
+
+    public List<Transfer> refunds(UUID originalId) {
+        get(originalId);
+        return repo.refundsOf(originalId);
+    }
+
+    private Transfer counted(java.util.function.Supplier<Transfer> work) {
         try {
-            var t = move(from, to, amount, currency, description);
-            metrics.transferCommitted(currency, amount);
+            var t = work.get();
+            metrics.transferCommitted(t.currency(), t.amount());
             return t;
         } catch (TransferException e) {
             metrics.transferRefused(e.reason().name());
@@ -48,7 +89,7 @@ public class TransferService {
         }
     }
 
-    private Transfer move(UUID from, UUID to, long amount, String currency, String description) {
+    private Transfer move(UUID from, UUID to, long amount, String currency, String description, UUID refundOf) {
         if (amount <= 0) {
             throw new IllegalArgumentException("amount must be positive");
         }
@@ -72,7 +113,8 @@ public class TransferService {
                     + " available, needs " + amount);
         }
 
-        Transfer t = repo.insert(new Transfer(UUID.randomUUID(), from, to, amount, currency, description, null));
+        Transfer t = repo.insert(new Transfer(UUID.randomUUID(), from, to, amount, currency, description, null,
+                refundOf, 0));
         repo.insertEntry(t.id(), from, -amount);
         repo.insertEntry(t.id(), to, amount);
         repo.addToBalance(from, -amount);
