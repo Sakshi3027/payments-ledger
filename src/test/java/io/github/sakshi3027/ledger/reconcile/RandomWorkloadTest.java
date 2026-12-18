@@ -65,6 +65,7 @@ class RandomWorkloadTest {
         var eur = new ArrayList<UUID>();
         var usdBank = accounts.open("usd bank " + seed, "USD", AccountType.SYSTEM).id();
         var eurBank = accounts.open("eur bank " + seed, "EUR", AccountType.SYSTEM).id();
+        var usdFees = accounts.open("usd fees " + seed, "USD", AccountType.SYSTEM).id();
         for (int i = 0; i < 6; i++) {
             var a = accounts.open("u" + i, "USD", AccountType.CUSTOMER).id();
             transfers.transfer(usdBank, a, 5_000 + rnd.nextInt(5_000), "USD", null);
@@ -92,8 +93,11 @@ class RandomWorkloadTest {
             long amount = 1 + rnd.nextInt(kind == 3 ? 50_000 : 3_000); // sometimes way too much
             String key = kind == 4 && !sent.isEmpty() ? sent.get(rnd.nextInt(sent.size())).key() // reused key, new body
                     : "k-" + seed + "-" + i;
+            // some usd transfers carry a platform fee, so splits get hammered too
+            String fee = kind == 5 && pool == usd && amount > 10
+                    ? ",\"fee\":{\"account\":\"%s\",\"amount\":%d}".formatted(usdFees, amount / 10) : "";
             var s = new Sent(key, """
-                    {"from":"%s","to":"%s","amount":%d,"currency":"%s"}""".formatted(from, to, amount, currency));
+                    {"from":"%s","to":"%s","amount":%d,"currency":"%s"%s}""".formatted(from, to, amount, currency, fee));
             plan.add(s);
             sent.add(s);
         }
