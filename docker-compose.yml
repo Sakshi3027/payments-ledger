@@ -18,6 +18,20 @@ services:
       kafka: {condition: service_started}
     restart: unless-stopped
 
+  # downstream consumer of ledger.transfers, see consumer/
+  activity:
+    build:
+      context: .
+      dockerfile: consumer/Dockerfile
+    ports: ["8081:8081"]
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/activity
+      KAFKA_BOOTSTRAP: kafka:19092
+    depends_on:
+      postgres: {condition: service_healthy}
+      kafka: {condition: service_started}
+    restart: unless-stopped
+
   postgres:
     image: postgres:16-alpine
     environment:
@@ -25,7 +39,9 @@ services:
       POSTGRES_USER: ledger
       POSTGRES_PASSWORD: ledger
     ports: ["5432:5432"]
-    volumes: [pgdata:/var/lib/postgresql/data]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./deploy/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "ledger"]
       interval: 2s

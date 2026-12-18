@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # load + real failures, then proof nothing was lost.
 #
-# while k6 sends transfers: kill -9 the ledger, kill -9 postgres, stop kafka.
+# while k6 sends transfers: kill -9 the ledger, kill -9 postgres, stop kafka,
+# kill -9 the activity service.
 # requests fail while things are down, that's expected. what's not allowed:
 #   - a transfer the client got a 201 for that isn't in the database
 #   - one that's in the database but never made it to kafka
 #   - books that don't reconcile
+#   - the activity service ending up with a different balance than the ledger
 #
 #   ./load/chaos.sh                 (SKIP_BUILD=1 to reuse the image)
 set -uo pipefail
@@ -22,7 +24,7 @@ KEY=$(curl -s -XPOST localhost:8080/admin/tenants -H "Authorization: Bearer $ADM
 
 log=$(mktemp)
 echo "k6: 200 transfers/s for 75s"
-docker run --rm --network host -v "$PWD/load:/load" grafana/k6:0.55.0 run --quiet \
+docker run --rm --network host -u "$(id -u):$(id -g)" -v "$PWD/load:/load" grafana/k6:0.55.0 run --quiet \
   -e BASE=http://localhost:8080 -e KEY="$KEY" -e RATE=200 -e DURATION=75s -e LOG_ACKS=1 /load/transfers.js > "$log" 2>&1 &
 k6=$!
 
@@ -33,6 +35,8 @@ sleep 15; event "kill -9 postgres"; docker kill -s KILL "$P-postgres-1" > /dev/n
 sleep 5;  event "start postgres";   docker start "$P-postgres-1" > /dev/null
 sleep 10; event "stop kafka";       docker stop "$P-kafka-1" > /dev/null
 sleep 10; event "start kafka";      docker start "$P-kafka-1" > /dev/null
+sleep 5;  event "kill -9 activity"; docker kill -s KILL "$P-activity-1" > /dev/null
+sleep 3;  event "start activity";   docker start "$P-activity-1" > /dev/null
 wait $k6
 event "k6 done"
 until curl -sf localhost:8080/actuator/health > /dev/null; do sleep 1; done
@@ -76,5 +80,25 @@ ok = not (r['balanceMismatches'] or r['heldMismatches'] or r['unbalancedTransfer
 print('clean' if ok else 'NOT CLEAN', '-', r['transfers'], 'transfers')")
 echo "reconciliation: $clean"
 
+# 4. the downstream copy agrees with the ledger, account by account
+sleep 10  # let the activity service finish the backlog
+python3 - "$P" <<'PY'
+import subprocess, sys, time
+def balances(db, sql):
+    out = subprocess.run(["docker", "exec", f"{sys.argv[1]}-postgres-1", "psql", "-U", "ledger", "-d", db, "-tAc", sql],
+                         capture_output=True, text=True).stdout.split()
+    return {line.split("|")[0]: int(line.split("|")[1]) for line in out}
+for attempt in range(30):
+    ledger = {k: v for k, v in balances("ledger", "select id, balance from account_balances").items() if v != 0}
+    activity = {k: v for k, v in balances("activity", "select account_id, balance from account_totals").items() if v != 0}
+    if ledger == activity:
+        break
+    time.sleep(2)
+diff = sum(1 for k in set(ledger) | set(activity) if ledger.get(k) != activity.get(k))
+print(f"accounts where the activity service disagrees with the ledger: {diff} of {len(ledger)}")
+sys.exit(1 if diff else 0)
+PY
+activity_ok=$?
+
 grep -E "http_reqs|http_req_failed" "$log" | sed 's/^ */k6 /'
-[ $db_ok -eq 0 ] && [ "$missing_kafka" = "0" ] && [ "$left" = "0" ] && [[ "$clean" == clean* ]]
+[ $db_ok -eq 0 ] && [ "$missing_kafka" = "0" ] && [ "$left" = "0" ] && [[ "$clean" == clean* ]] && [ $activity_ok -eq 0 ]

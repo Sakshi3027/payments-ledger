@@ -3,3 +3,5 @@ build
 .git
 .idea
 *.iml
+consumer/build
+consumer/.gradle
