@@ -1,0 +1,25 @@
+server:
+  port: ${PORT:8081}
+
+spring:
+  application:
+    name: activity
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/activity}
+    username: ${DB_USER:ledger}
+    password: ${DB_PASSWORD:ledger}
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
+    consumer:
+      group-id: activity
+      auto-offset-reset: earliest
+      enable-auto-commit: false   # spring commits after the listener returns, i.e. after our db commit
+      max-poll-records: 200
+    listener:
+      ack-mode: batch
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
