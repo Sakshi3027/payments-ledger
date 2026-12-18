@@ -1,0 +1,5 @@
+# loaded on top of the main application.yml. tests that need kafka turn the relay on themselves
+ledger:
+  outbox:
+    relay:
+      enabled: false

@@ -10,6 +10,20 @@ spring:
       enabled: true  # validation errors as problem+json too
   flyway:
     locations: classpath:db/migration
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
+    producer:
+      acks: all                # wait for every in-sync replica before marking an event sent
+      properties:
+        enable.idempotence: true
+        max.block.ms: 5000     # kafka down shouldn't hang the relay for a minute
+
+ledger:
+  outbox:
+    relay:
+      enabled: true
+      every: 200ms
+      batch: 100
 
 management:
   endpoints:
