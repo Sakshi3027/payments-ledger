@@ -123,6 +123,25 @@ class TransferApiTest {
     }
 
     @Test
+    void refundOverTheApi() throws Exception {
+        var paid = send(alice, bob, 2_000).andReturn().getResponse().getContentAsString();
+        String id = com.jayway.jsonpath.JsonPath.read(paid, "$.id");
+        var key = UUID.randomUUID().toString();
+        for (int i = 0; i < 2; i++) { // second one is a retry
+            http.perform(post("/transfers/" + id + "/refunds").header("Idempotency-Key", key)
+                            .contentType(MediaType.APPLICATION_JSON).content("{\"amount\":750,\"reason\":\"late delivery\"}"))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.refundOf").value(id));
+        }
+        http.perform(get("/transfers/" + id)).andExpect(jsonPath("$.refunded").value(750));
+        http.perform(get("/transfers/" + id + "/refunds")).andExpect(jsonPath("$.length()").value(1));
+        http.perform(post("/transfers/" + id + "/refunds").header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"amount\":5000}"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.reason").value("REFUND_TOO_LARGE"));
+    }
+
+    @Test
     void keyIsRequired() throws Exception {
         http.perform(post("/transfers").contentType(MediaType.APPLICATION_JSON).content("""
                 {"from":"%s","to":"%s","amount":1,"currency":"USD"}

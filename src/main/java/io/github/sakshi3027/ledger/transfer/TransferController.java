@@ -67,6 +67,25 @@ public class TransferController {
         return transfers.get(id);
     }
 
+    /** amount null or missing refunds whatever hasn't been refunded yet */
+    public record NewRefund(@Positive Long amount, @Size(max = 500) String reason) {
+    }
+
+    @PostMapping("/transfers/{id}/refunds")
+    ResponseEntity<String> refund(@RequestHeader("Idempotency-Key") @Size(min = 1, max = 255) String key,
+            @PathVariable UUID id, @Valid @RequestBody(required = false) NewRefund req) {
+        var body = req == null ? new NewRefund(null, null) : req;
+        return idempotent.run(key, "POST /transfers/" + id + "/refunds", body, () -> {
+            var r = transfers.refund(id, body.amount(), body.reason());
+            return new Idempotent.Result(201, r, "/transfers/" + r.id());
+        });
+    }
+
+    @GetMapping("/transfers/{id}/refunds")
+    List<Transfer> refunds(@PathVariable UUID id) {
+        return transfers.refunds(id);
+    }
+
     /** next = pass as ?before= to get the page after this one, null on the last page */
     public record Statement(UUID account, long balance, String currency, List<Entry> entries, Long next) {
     }
