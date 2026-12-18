@@ -12,6 +12,7 @@ services:
       DB_URL: jdbc:postgresql://postgres:5432/ledger
       KAFKA_BOOTSTRAP: kafka:19092
       LEDGER_ADMIN_TOKEN: ${LEDGER_ADMIN_TOKEN:-dev-admin-token}  # change it anywhere that isn't your laptop
+      LEDGER_LOCKING: ${LEDGER_LOCKING:-pessimistic}
     depends_on:
       postgres: {condition: service_healthy}
       kafka: {condition: service_started}

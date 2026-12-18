@@ -46,3 +46,44 @@ fig.tight_layout(rect=(0, 0.04, 1, 0.92))
 out = os.path.join(HERE, "..", "docs", "images", "hot-account.png")
 fig.savefig(out, facecolor="white")
 print("wrote", os.path.normpath(out))
+
+
+# pessimistic vs optimistic (load/locking.sh)
+def locking_median(mode, workload):
+    runs = []
+    for f in glob.glob(os.path.join(HERE, "results", f"locking-{mode}-{workload}-r*.json")):
+        d = json.load(open(f))["metrics"]["http_req_duration"]
+        runs.append((d["p(99)"], d["p(50)"]))
+    runs.sort()
+    return runs[len(runs) // 2] if runs else None
+
+
+if locking_median("pessimistic", "spread"):
+    fig, axes = plt.subplots(1, 2, figsize=(10, 4.2), dpi=160)
+    panels = [("spread", "Customers paying each other (rare conflicts)"), ("hot", "Everyone paying one merchant")]
+    for ax, (workload, title) in zip(axes, panels):
+        w = 0.36
+        for i, (mode, color) in enumerate([("pessimistic", BLUE), ("optimistic", "#f47230")]):
+            p99, p50 = locking_median(mode, workload)
+            xs = [0 + (i - 0.5) * (w + 0.02), 1 + (i - 0.5) * (w + 0.02)]
+            ax.bar(xs, [p50, p99], w, color=color, label=f"{mode} locking", zorder=3)
+            for x, y in zip(xs, [p50, p99]):
+                ax.text(x, y, f"{y:,.0f} ms" if y >= 10 else f"{y:.1f} ms", ha="center", va="bottom", fontsize=9, color=TEXT)
+        ax.set_xticks([0, 1])
+        ax.set_xticklabels(["p50", "p99"], color=TEXT)
+        ax.set_title(title, loc="left", fontsize=12, fontweight="bold", color=TEXT, pad=10)
+        ax.set_ylabel("milliseconds", color=MUTED)
+        ax.grid(axis="y", color=GRID)
+        ax.set_axisbelow(True)
+        ax.tick_params(colors=MUTED, length=0)
+        for side in ("top", "right", "left"):
+            ax.spines[side].set_visible(False)
+        ax.set_ylim(0, ax.get_ylim()[1] * 1.1)
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="upper right", ncol=2, frameon=False, fontsize=10)
+    fig.text(0.01, 0.01, "300 transfers/s, 10% retries, median of 3 runs of 30s after a warmup, same 2-core VM. "
+             "each panel has its own scale", color=MUTED, fontsize=8.5)
+    fig.tight_layout(rect=(0, 0.04, 1, 0.92))
+    out = os.path.join(HERE, "..", "docs", "images", "locking.png")
+    fig.savefig(out, facecolor="white")
+    print("wrote", os.path.normpath(out))
