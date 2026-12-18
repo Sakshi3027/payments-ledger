@@ -1,0 +1,8 @@
+package io.github.sakshi3027.ledger.account;
+
+import java.time.Instant;
+import java.util.UUID;
+
+/** balance is in minor units of currency, e.g. 1050 USD is $10.50 */
+public record Account(UUID id, String name, String currency, boolean allowNegative, long balance, Instant createdAt) {
+}
