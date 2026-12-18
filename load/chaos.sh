@@ -15,11 +15,15 @@ P=${COMPOSE_PROJECT_NAME:-$(basename "$PWD")}
 if [ -z "${SKIP_BUILD:-}" ]; then build=--build; else build=--no-build; fi
 docker compose up -d $build
 until curl -sf localhost:8080/actuator/health > /dev/null; do sleep 1; done
+ADMIN=${LEDGER_ADMIN_TOKEN:-dev-admin-token}
+# a fresh tenant for this run, its api key goes to k6
+KEY=$(curl -s -XPOST localhost:8080/admin/tenants -H "Authorization: Bearer $ADMIN" \
+  -H 'content-type: application/json' -d '{"name":"load test"}' | python3 -c "import json,sys; print(json.load(sys.stdin)['apiKey'])")
 
 log=$(mktemp)
 echo "k6: 200 transfers/s for 75s"
 docker run --rm --network host -v "$PWD/load:/load" grafana/k6:0.55.0 run --quiet \
-  -e BASE=http://localhost:8080 -e RATE=200 -e DURATION=75s -e LOG_ACKS=1 /load/transfers.js > "$log" 2>&1 &
+  -e BASE=http://localhost:8080 -e KEY="$KEY" -e RATE=200 -e DURATION=75s -e LOG_ACKS=1 /load/transfers.js > "$log" 2>&1 &
 k6=$!
 
 event() { echo "$(date +%T)  $*"; }
@@ -65,7 +69,7 @@ missing_kafka=$(comm -23 /tmp/acked.txt /tmp/on_kafka.txt | wc -l)
 echo "acknowledged but never published: $missing_kafka"
 
 # 3. the books
-clean=$(curl -s -XPOST localhost:8080/admin/reconciliation | python3 -c "
+clean=$(curl -s -XPOST localhost:8080/admin/reconciliation -H "Authorization: Bearer $ADMIN" | python3 -c "
 import json, sys
 r = json.load(sys.stdin)
 ok = not (r['balanceMismatches'] or r['heldMismatches'] or r['unbalancedTransfers'] or r['transfersWithWrongEntryCount'] or r['refundTotalsWrong'] or any(t['total'] for t in r['currencyTotals']))

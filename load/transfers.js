@@ -11,6 +11,7 @@ import { check } from 'k6';
 import { Counter } from 'k6/metrics';
 
 const BASE = __ENV.BASE || 'http://localhost:8080';
+const KEY = __ENV.KEY; // tenant api key, run.sh and chaos.sh make one
 const MODE = __ENV.MODE || 'spread';
 const RATE = parseInt(__ENV.RATE || '300');
 const DURATION = __ENV.DURATION || '60s';
@@ -38,10 +39,11 @@ export const options = {
   summaryTrendStats: ['avg', 'p(50)', 'p(90)', 'p(99)', 'max'],
 };
 
-const json = { headers: { 'Content-Type': 'application/json' } };
+const json = { headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${KEY}` } };
 
 function post(path, body, key) {
-  const params = { headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, timeout: '10s',
+  const params = { headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${KEY}`, 'Idempotency-Key': key },
+                   timeout: '10s',
                    responseCallback: http.expectedStatuses(200, 201, 422) };
   return http.post(`${BASE}${path}`, JSON.stringify(body), params);
 }
