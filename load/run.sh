@@ -26,4 +26,4 @@ echo "--- reconciliation after the load"
 curl -s -XPOST localhost:8080/admin/reconciliation | python3 -c "
 import json, sys
 r = json.load(sys.stdin)
-print('clean' if not (r['balanceMismatches'] or r['heldMismatches'] or r['unbalancedTransfers'] or r['transfersWithoutTwoEntries'] or r['refundTotalsWrong'] or any(t['total'] for t in r['currencyTotals'])) else 'NOT CLEAN', '-', r['transfers'], 'transfers,', r['entries'], 'entries')"
+print('clean' if not (r['balanceMismatches'] or r['heldMismatches'] or r['unbalancedTransfers'] or r['transfersWithWrongEntryCount'] or r['refundTotalsWrong'] or any(t['total'] for t in r['currencyTotals'])) else 'NOT CLEAN', '-', r['transfers'], 'transfers,', r['entries'], 'entries')"

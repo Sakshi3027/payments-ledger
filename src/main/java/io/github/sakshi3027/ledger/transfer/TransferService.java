@@ -56,6 +56,12 @@ public class TransferService {
             if (original.refundOf() != null) {
                 throw new TransferException(NOT_REFUNDABLE, "transfer " + originalId + " is itself a refund");
             }
+            if (original.legs() > 1) {
+                // which payee gives back how much is a business decision
+                // (does the platform return its fee?), so it isn't guessed here
+                throw new TransferException(NOT_REFUNDABLE, "split payment " + originalId
+                        + " has to be refunded leg by leg with separate transfers");
+            }
             long left = original.amount() - original.refunded();
             long take = amount == null ? left : amount;
             if (take <= 0 && amount == null) {
@@ -89,39 +95,88 @@ public class TransferService {
         }
     }
 
+    /**
+     * pays several accounts from one, in one transaction. a transfer with a
+     * fee is the common case: legs = [merchant: 9700, fee account: 300].
+     */
+    @Transactional
+    public Transfer pay(UUID from, List<Leg> legs, String currency, String description) {
+        return counted(() -> post(from, legs, currency, description, null));
+    }
+
+    /** a transfer where feeAccount keeps fee out of amount, the rest goes to to */
+    @Transactional
+    public Transfer transferWithFee(UUID from, UUID to, long amount, UUID feeAccount, long fee, String currency,
+            String description) {
+        if (fee <= 0 || fee >= amount) {
+            throw new IllegalArgumentException("fee must be more than 0 and less than the amount");
+        }
+        return pay(from, List.of(new Leg(to, amount - fee), new Leg(feeAccount, fee)), currency, description);
+    }
+
     private Transfer move(UUID from, UUID to, long amount, String currency, String description, UUID refundOf) {
-        if (amount <= 0) {
-            throw new IllegalArgumentException("amount must be positive");
+        return post(from, List.of(new Leg(to, amount)), currency, description, refundOf);
+    }
+
+    /** the one path every money movement goes through */
+    private Transfer post(UUID from, List<Leg> legs, String currency, String description, UUID refundOf) {
+        if (legs.isEmpty() || legs.size() > 10) {
+            throw new IllegalArgumentException("a payment needs 1 to 10 payees");
         }
-        if (from.equals(to)) {
-            throw new TransferException(SAME_ACCOUNT, "can't transfer from an account to itself");
+        var payees = new java.util.HashSet<UUID>();
+        long total = 0;
+        for (var leg : legs) {
+            if (leg.amount() <= 0) {
+                throw new IllegalArgumentException("amount must be positive");
+            }
+            if (leg.to().equals(from)) {
+                throw new TransferException(SAME_ACCOUNT, "can't transfer from an account to itself");
+            }
+            if (!payees.add(leg.to())) {
+                throw new IllegalArgumentException("account " + leg.to() + " appears twice in one payment");
+            }
+            total = Math.addExact(total, leg.amount());
         }
 
-        List<Account> locked = repo.lockInOrder(from, to);
+        var ids = new java.util.ArrayList<UUID>(payees);
+        ids.add(from);
+        List<Account> locked = repo.lockAll(ids);
         Account source = pick(locked, from);
-        Account target = pick(locked, to);
-
-        if (!source.currency().equals(currency) || !target.currency().equals(currency)) {
-            throw new TransferException(CURRENCY_MISMATCH, "transfer is in " + currency + " but the accounts are "
-                    + source.currency() + " and " + target.currency());
+        for (var id : ids) {
+            var a = pick(locked, id);
+            if (!a.currency().equals(currency)) {
+                throw new TransferException(CURRENCY_MISMATCH, "payment is in " + currency + " but account "
+                        + id + " is " + a.currency());
+            }
         }
         // safe to check here: we hold the lock, nobody else can move this
         // account's money until we commit. available, not balance: money
         // promised to an open hold can't be spent again
-        if (!source.allowNegative() && source.available() < amount) {
+        if (!source.allowNegative() && source.available() < total) {
             throw new TransferException(INSUFFICIENT_FUNDS, "account " + from + " has " + source.available()
-                    + " available, needs " + amount);
+                    + " available, needs " + total);
         }
 
-        Transfer t = repo.insert(new Transfer(UUID.randomUUID(), from, to, amount, currency, description, null,
-                refundOf, 0));
-        repo.insertEntry(t.id(), from, -amount);
-        repo.insertEntry(t.id(), to, amount);
-        repo.addToBalance(from, -amount);
-        repo.addToBalance(to, amount);
+        Transfer t = repo.insert(new Transfer(UUID.randomUUID(), from, legs.get(0).to(), total, currency, description,
+                null, refundOf, 0, legs.size()));
+        repo.insertEntry(t.id(), from, -total);
+        repo.addToBalance(from, -total);
+        for (var leg : legs) {
+            repo.insertEntry(t.id(), leg.to(), leg.amount());
+            repo.addToBalance(leg.to(), leg.amount());
+        }
         // same transaction: the event exists if and only if the transfer does
-        outbox.add(TOPIC, t.id().toString(), "transfer.created", t);
+        outbox.add(TOPIC, t.id().toString(), "transfer.created", new Event(t, repo.entriesOf(t.id())));
         return t;
+    }
+
+    /** what goes on kafka: the transfer plus every entry, so a split payment's legs are visible */
+    public record Event(UUID id, UUID debitAccount, UUID creditAccount, long amount, String currency,
+            String description, java.time.Instant createdAt, UUID refundOf, int legs, List<Entry> entries) {
+        Event(Transfer t, List<Entry> entries) {
+            this(t.id(), t.debitAccount(), t.creditAccount(), t.amount(), t.currency(), t.description(),
+                    t.createdAt(), t.refundOf(), t.legs(), entries);
+        }
     }
 
     public Transfer get(UUID id) {

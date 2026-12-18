@@ -13,7 +13,7 @@ public record ReconciliationReport(
         List<BalanceMismatch> balanceMismatches,
         List<BalanceMismatch> heldMismatches,
         List<UUID> unbalancedTransfers,
-        List<UUID> transfersWithoutTwoEntries,
+        List<UUID> transfersWithWrongEntryCount,
         List<UUID> refundTotalsWrong,
         List<CurrencyTotal> currencyTotals) {
 
@@ -26,7 +26,7 @@ public record ReconciliationReport(
     }
 
     public boolean clean() {
-        return balanceMismatches.isEmpty() && heldMismatches.isEmpty() && unbalancedTransfers.isEmpty() && transfersWithoutTwoEntries.isEmpty()
+        return balanceMismatches.isEmpty() && heldMismatches.isEmpty() && unbalancedTransfers.isEmpty() && transfersWithWrongEntryCount.isEmpty()
                 && refundTotalsWrong.isEmpty()
                 && currencyTotals.stream().allMatch(t -> t.total() == 0);
     }

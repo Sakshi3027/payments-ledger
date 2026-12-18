@@ -68,7 +68,7 @@ echo "acknowledged but never published: $missing_kafka"
 clean=$(curl -s -XPOST localhost:8080/admin/reconciliation | python3 -c "
 import json, sys
 r = json.load(sys.stdin)
-ok = not (r['balanceMismatches'] or r['heldMismatches'] or r['unbalancedTransfers'] or r['transfersWithoutTwoEntries'] or r['refundTotalsWrong'] or any(t['total'] for t in r['currencyTotals']))
+ok = not (r['balanceMismatches'] or r['heldMismatches'] or r['unbalancedTransfers'] or r['transfersWithWrongEntryCount'] or r['refundTotalsWrong'] or any(t['total'] for t in r['currencyTotals']))
 print('clean' if ok else 'NOT CLEAN', '-', r['transfers'], 'transfers')")
 echo "reconciliation: $clean"
 

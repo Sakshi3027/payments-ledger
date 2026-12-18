@@ -54,7 +54,7 @@ public class ReconciliationService {
 
         var wrongShape = db.sql("""
                 select t.id from transfers t left join entries e on e.transfer_id = t.id
-                group by t.id having count(e.id) <> 2
+                group by t.id, t.legs having count(e.id) <> t.legs + 1
                 """)
                 .query(UUID.class).list();
 

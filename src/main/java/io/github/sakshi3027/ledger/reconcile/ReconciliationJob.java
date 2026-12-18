@@ -44,7 +44,7 @@ public class ReconciliationJob {
         var report = service.run();
         long count = report.balanceMismatches().size() + report.heldMismatches().size()
                 + report.unbalancedTransfers().size()
-                + report.transfersWithoutTwoEntries().size() + report.refundTotalsWrong().size()
+                + report.transfersWithWrongEntryCount().size() + report.refundTotalsWrong().size()
                 + report.currencyTotals().stream().filter(t -> t.total() != 0).count();
         db.sql("insert into reconciliation_runs (checked_at, clean, report) values (?, ?, cast(? as jsonb))")
                 .params(java.sql.Timestamp.from(report.checkedAt()), report.clean(), write(report))

@@ -27,17 +27,21 @@ public class TransferRepository {
      * each hold one lock and wait forever for the other.
      */
     public List<Account> lockInOrder(UUID x, UUID y) {
-        return db.sql("select * from accounts where id in (:x, :y) order by id for update")
-                .param("x", x)
-                .param("y", y)
+        return lockAll(List.of(x, y));
+    }
+
+    /** same rule for any number of accounts: one statement, id order */
+    public List<Account> lockAll(java.util.Collection<UUID> ids) {
+        return db.sql("select * from accounts where id in (:ids) order by id for update")
+                .param("ids", ids)
                 .query(AccountRepository::map)
                 .list();
     }
 
     public Transfer insert(Transfer t) {
         return db.sql("""
-                insert into transfers (id, debit_account, credit_account, amount, currency, description, refund_of)
-                values (:id, :debit, :credit, :amount, :currency, :description, :refundOf)
+                insert into transfers (id, debit_account, credit_account, amount, currency, description, refund_of, legs)
+                values (:id, :debit, :credit, :amount, :currency, :description, :refundOf, :legs)
                 returning *
                 """)
                 .param("id", t.id())
@@ -47,6 +51,7 @@ public class TransferRepository {
                 .param("currency", t.currency())
                 .param("description", t.description())
                 .param("refundOf", t.refundOf())
+                .param("legs", t.legs())
                 .query(TransferRepository::mapTransfer)
                 .single();
     }
@@ -75,6 +80,14 @@ public class TransferRepository {
                 .query(TransferRepository::mapTransfer).list();
     }
 
+    public List<Entry> entriesOf(UUID transferId) {
+        return db.sql("select * from entries where transfer_id = ? order by id").param(transferId)
+                .query((rs, n) -> new Entry(rs.getLong("id"), rs.getObject("transfer_id", UUID.class),
+                        rs.getObject("account_id", UUID.class), rs.getLong("amount"),
+                        rs.getTimestamp("created_at").toInstant()))
+                .list();
+    }
+
     public Optional<Transfer> find(UUID id) {
         return db.sql("select * from transfers where id = ?").param(id).query(TransferRepository::mapTransfer).optional();
     }
@@ -100,7 +113,7 @@ public class TransferRepository {
         return new Transfer(rs.getObject("id", UUID.class), rs.getObject("debit_account", UUID.class),
                 rs.getObject("credit_account", UUID.class), rs.getLong("amount"), rs.getString("currency"),
                 rs.getString("description"), rs.getTimestamp("created_at").toInstant(),
-                rs.getObject("refund_of", UUID.class), rs.getLong("refunded"));
+                rs.getObject("refund_of", UUID.class), rs.getLong("refunded"), rs.getInt("legs"));
     }
 
 }
