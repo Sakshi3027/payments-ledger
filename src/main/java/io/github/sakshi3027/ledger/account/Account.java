@@ -9,7 +9,7 @@ import java.util.UUID;
  * shards > 0 means incoming money is spread over that many balance rows.
  */
 public record Account(UUID id, String name, String currency, boolean allowNegative, long balance, long held,
-        Instant createdAt, UUID tenantId, int shards) {
+        Instant createdAt, UUID tenantId, int shards, long version) {
 
     public long available() {
         return balance - held;

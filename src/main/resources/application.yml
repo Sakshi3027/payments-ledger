@@ -19,6 +19,8 @@ spring:
         max.block.ms: 5000     # kafka down shouldn't hang the relay for a minute
 
 ledger:
+  # pessimistic (lock first) or optimistic (version check, retry). see load/locking.sh
+  locking: ${LEDGER_LOCKING:pessimistic}
   # bearer token for /admin. empty means the admin api is switched off
   admin-token: ${LEDGER_ADMIN_TOKEN:}
   reconciliation:

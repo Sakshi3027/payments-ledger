@@ -93,7 +93,13 @@ public class TransferRepository {
     }
 
     public void addToBalance(UUID accountId, long delta) {
-        db.sql("update accounts set balance = balance + ? where id = ?").params(delta, accountId).update();
+        db.sql("update accounts set balance = balance + ?, version = version + 1 where id = ?").params(delta, accountId).update();
+    }
+
+    /** optimistic write: only if nobody changed the row since we read version. false means try again */
+    public boolean addToBalanceIfUnchanged(UUID accountId, long delta, long version) {
+        return db.sql("update accounts set balance = balance + ?, version = version + 1 where id = ? and version = ?")
+                .params(delta, accountId, version).update() == 1;
     }
 
     /** locks the transfer row, so two refunds of it can't both see the same refunded total */

@@ -63,6 +63,13 @@ public class LedgerMetrics {
                 .increment();
     }
 
+    public void optimisticRetry() {
+        Counter.builder("ledger_optimistic_retries_total")
+                .description("transfers rerun after losing an optimistic locking race")
+                .register(registry)
+                .increment();
+    }
+
     private Counter transfers(String outcome) {
         return Counter.builder("ledger_transfers_total")
                 .description("transfer attempts by outcome")

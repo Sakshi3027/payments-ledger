@@ -64,6 +64,7 @@ public class AccountRepository {
                 rs.getLong("held"),
                 rs.getTimestamp("created_at").toInstant(),
                 rs.getObject("tenant_id", UUID.class),
-                rs.getInt("shards"));
+                rs.getInt("shards"),
+                rs.getLong("version"));
     }
 }

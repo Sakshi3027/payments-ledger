@@ -14,16 +14,20 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import io.github.sakshi3027.ledger.metrics.LedgerMetrics;
 import io.github.sakshi3027.ledger.tenant.Tenant;
+import io.github.sakshi3027.ledger.transfer.OptimisticConflictException;
 
 @Service
 public class IdempotencyService {
 
     private final JdbcClient db;
     private final TransactionTemplate savepoint;
+    private final LedgerMetrics metrics;
 
-    public IdempotencyService(JdbcClient db, PlatformTransactionManager txm) {
+    public IdempotencyService(JdbcClient db, PlatformTransactionManager txm, LedgerMetrics metrics) {
         this.db = db;
+        this.metrics = metrics;
         this.savepoint = new TransactionTemplate(txm);
         this.savepoint.setPropagationBehavior(TransactionDefinition.PROPAGATION_NESTED);
     }
@@ -61,13 +65,23 @@ public class IdempotencyService {
             return replay(key, requestHash);
         }
 
-        StoredResponse result;
-        try {
-            result = savepoint.execute(s -> work.get());
-        } catch (RuntimeException e) {
-            result = finalError.apply(e);
-            if (result == null) {
-                throw e; // not final, let the whole thing roll back
+        StoredResponse result = null;
+        for (int attempt = 1; result == null; attempt++) {
+            try {
+                result = savepoint.execute(s -> work.get());
+            } catch (OptimisticConflictException e) {
+                // optimistic locking lost a race. the savepoint already rolled
+                // back, so just run the work again on fresh data
+                if (attempt == MAX_ATTEMPTS) {
+                    throw e;
+                }
+                metrics.optimisticRetry();
+                backoff(attempt);
+            } catch (RuntimeException e) {
+                result = finalError.apply(e);
+                if (result == null) {
+                    throw e; // not final, let the whole thing roll back
+                }
             }
         }
         db.sql("""
@@ -81,6 +95,17 @@ public class IdempotencyService {
                 .param("key", key)
                 .update();
         return result;
+    }
+
+    private static final int MAX_ATTEMPTS = 20;
+
+    private static void backoff(int attempt) {
+        try {
+            Thread.sleep(java.util.concurrent.ThreadLocalRandom.current().nextLong(1, 2L + Math.min(attempt, 10)));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
     }
 
     private StoredResponse replay(String key, String requestHash) {

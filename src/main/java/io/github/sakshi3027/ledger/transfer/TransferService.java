@@ -27,10 +27,22 @@ public class TransferService {
     private final OutboxRepository outbox;
     private final LedgerMetrics metrics;
 
-    public TransferService(TransferRepository repo, OutboxRepository outbox, LedgerMetrics metrics) {
+    /**
+     * pessimistic (the default) locks accounts up front and waits. optimistic
+     * reads without locks and writes only if nothing changed, retrying on a
+     * conflict. load/locking.sh benchmarks both, see the README for why
+     * pessimistic is the default.
+     */
+    public enum Locking { PESSIMISTIC, OPTIMISTIC }
+
+    private final Locking locking;
+
+    public TransferService(TransferRepository repo, OutboxRepository outbox, LedgerMetrics metrics,
+            @org.springframework.beans.factory.annotation.Value("${ledger.locking:pessimistic}") String locking) {
         this.repo = repo;
         this.outbox = outbox;
         this.metrics = metrics;
+        this.locking = Locking.valueOf(locking.toUpperCase());
     }
 
     /**
@@ -145,9 +157,16 @@ public class TransferService {
         // lands on a random shard row instead, which is the point of sharding.
         // everything else is locked as before, in one statement in id order.
         var current = repo.read(ids);
-        var lockIds = ids.stream().filter(id -> id.equals(from) || shardsOf(current, id) == 0).toList();
-        List<Account> locked = new java.util.ArrayList<>(repo.lockAll(lockIds));
-        current.stream().filter(a -> !lockIds.contains(a.id())).forEach(locked::add);
+        // a sharded source has to be folded under lock in either mode
+        boolean optimistic = locking == Locking.OPTIMISTIC && shardsOf(current, from) == 0;
+        List<Account> locked;
+        if (optimistic) {
+            locked = new java.util.ArrayList<>(current); // nothing locked, versions checked at write time
+        } else {
+            var lockIds = ids.stream().filter(id -> id.equals(from) || shardsOf(current, id) == 0).toList();
+            locked = new java.util.ArrayList<>(repo.lockAll(lockIds));
+            current.stream().filter(a -> !lockIds.contains(a.id())).forEach(locked::add);
+        }
         Account source = pick(locked, from);
         if (source.shards() > 0) {
             // paying out of a sharded account: pull its shards in first so the
@@ -167,9 +186,11 @@ public class TransferService {
                         + id + " is " + a.currency());
             }
         }
-        // safe to check here: we hold the lock, nobody else can move this
-        // account's money until we commit. available, not balance: money
-        // promised to an open hold can't be spent again
+        // pessimistic: safe because we hold the lock, nobody else can move
+        // this account's money until we commit. optimistic: safe because the
+        // write below only lands if the balance we checked is still current.
+        // available, not balance: money promised to an open hold can't be
+        // spent again
         if (!source.allowNegative() && source.available() < total) {
             throw new TransferException(INSUFFICIENT_FUNDS, "account " + from + " has " + source.available()
                     + " available, needs " + total);
@@ -178,14 +199,22 @@ public class TransferService {
         Transfer t = repo.insert(new Transfer(UUID.randomUUID(), from, legs.get(0).to(), total, currency, description,
                 null, refundOf, 0, legs.size(), source.tenantId()));
         repo.insertEntry(t.id(), from, -total);
-        repo.addToBalance(from, -total);
+        var deltas = new java.util.TreeMap<UUID, Long>(); // sorted by id: writes take row locks in the same order
+        deltas.put(from, -total);
         for (var leg : legs) {
             repo.insertEntry(t.id(), leg.to(), leg.amount());
             int shards = pick(locked, leg.to()).shards();
             if (shards > 0) {
                 repo.addToShard(leg.to(), shards, leg.amount());
             } else {
-                repo.addToBalance(leg.to(), leg.amount());
+                deltas.put(leg.to(), leg.amount());
+            }
+        }
+        for (var d : deltas.entrySet()) {
+            if (!optimistic) {
+                repo.addToBalance(d.getKey(), d.getValue());
+            } else if (!repo.addToBalanceIfUnchanged(d.getKey(), d.getValue(), pick(locked, d.getKey()).version())) {
+                throw new OptimisticConflictException("account " + d.getKey() + " changed underneath us");
             }
         }
         // same transaction: the event exists if and only if the transfer does
