@@ -1,5 +1,7 @@
 # build
-FROM eclipse-temurin:21-jdk AS build
+# the jar runs anywhere, so build it on the builder's own arch and only
+# the jre layer below is per platform (no gradle under qemu for arm64)
+FROM --platform=$BUILDPLATFORM eclipse-temurin:21-jdk AS build
 WORKDIR /src
 COPY gradlew settings.gradle build.gradle ./
 COPY gradle gradle
